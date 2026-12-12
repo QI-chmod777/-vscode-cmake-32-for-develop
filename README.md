@@ -144,7 +144,7 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 .
 ├─ docs/
 │  ├─ TUTORIAL.md              # 完整配置教程
-│  └─ TROUBLESHOOTING.md       # 常见问题
+│  ├─ TROUBLESHOOTING.md       # 常见问题\n│  └─ HARDWARE-VALIDATION.md   # 硬件验证记录
 ├─ profiles/develop32/
 │  ├─ settings.json            # Profile 设置
 │  ├─ extensions.json          # 原始扩展状态
@@ -165,7 +165,7 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 ## 文档
 
 - [完整配置教程](docs/TUTORIAL.md)
-- [常见问题与排错](docs/TROUBLESHOOTING.md)
+- [常见问题与排错](docs/TROUBLESHOOTING.md)\n- [硬件验证记录](docs/HARDWARE-VALIDATION.md)
 - [STM32F103 模板说明](templates/stm32f103_can/README-CMAKE.md)
 
 ## 说明
