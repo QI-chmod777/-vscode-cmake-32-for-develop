@@ -1,0 +1,30 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "DAPLink: STM32F103VE",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "serverpath": "D:/vs code/tools/openocd/bin/openocd.exe",
+            "armToolchainPath": "D:/vs code/tools/gcc-arm-none-eabi/bin",
+            "searchDir": [
+                "D:/vs code/tools/openocd/openocd/scripts"
+            ],
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/debug/stm32f103_can.elf",
+            "configFiles": [
+                "interface/cmsis-dap.cfg",
+                "target/stm32f1x.cfg"
+            ],
+            "device": "STM32F103VE",
+            "openOCDLaunchCommands": [
+                "transport select swd",
+                "adapter speed 100",
+                "reset_config srst_only srst_nogate connect_assert_srst"
+            ],
+            "runToEntryPoint": "main",
+            "showDevDebugOutput": "raw"
+        }
+    ]
+}

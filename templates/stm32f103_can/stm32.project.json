@@ -1,0 +1,11 @@
+{
+    "name": "stm32f103_can",
+    "device": "STM32F103VE",
+    "buildPreset": "debug",
+    "openocdTarget": "target/stm32f1x.cfg",
+    "debugConfig": "DAPLink: STM32F103VE",
+    "serial": {
+        "port": "",
+        "baudRate": 115200
+    }
+}

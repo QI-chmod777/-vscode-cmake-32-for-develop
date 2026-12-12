@@ -1,0 +1,283 @@
+# STM32 VS Code 配置教程
+
+本文以 `STM32F103VET6 + DAPLink + CMake/Ninja + arm-none-eabi-gcc + OpenOCD` 为完整示例。其他 Cortex-M 芯片可以复用工作流，但必须替换芯片相关的启动文件、链接脚本、宏和烧录配置。
+
+## 1. 工具链
+
+### 1.1 推荐目录
+
+```text
+D:\vs code\tools\
+├─ cmake\
+│  └─ bin\cmake.exe
+├─ ninja\
+│  └─ ninja.exe
+├─ gcc-arm-none-eabi\
+│  └─ bin\arm-none-eabi-gcc.exe
+├─ openocd\
+│  ├─ bin\openocd.exe
+│  └─ openocd\scripts\
+└─ stm32-workflow\
+   └─ stm32-workflow.ps1
+```
+
+已验证版本：
+
+- CMake 4.5.1
+- Ninja 1.13.2
+- xPack GNU Arm Embedded GCC 15.2.1
+- xPack OpenOCD 0.12.0+dev
+- VS Code 1.150.0
+
+### 1.2 下载地址
+
+- CMake：<https://github.com/Kitware/CMake/releases>
+- Ninja：<https://github.com/ninja-build/ninja/releases>
+- xPack ARM GCC：<https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases>
+- xPack OpenOCD：<https://github.com/xpack-dev-tools/openocd-xpack/releases>
+
+解压后保持上面的目录结构即可。
+
+### 1.3 环境变量
+
+默认脚本使用 `D:\vs code\tools`。如果放在其他位置：
+
+```powershell
+$env:STM32_TOOLS_ROOT = 'D:\your-tools'
+```
+
+需要永久设置时，在 Windows“系统属性 → 环境变量”中添加同名用户变量。
+
+## 2. VS Code Profile
+
+### 2.1 创建 Profile
+
+1. 打开 VS Code
+2. `Ctrl+Shift+P`
+3. 执行 `Profiles: Create Profile`
+4. 名称填 `develop32`
+5. 执行 `Profiles: Switch Profile`，选择 `develop32`
+
+Profile 的存储位置类似：
+
+```text
+%APPDATA%\Code\User\profiles\<profile-id>\
+```
+
+`<profile-id>` 在不同电脑上会变化，不要直接依赖固定目录名。
+
+### 2.2 导入设置
+
+1. 在 `develop32` Profile 下执行 `Preferences: Open Profile Settings (JSON)`
+2. 将 `profiles/develop32/settings.json` 的内容复制进去
+3. 把所有 `D:/vs code/tools` 替换成实际工具链路径
+
+关键设置：
+
+```json
+{
+  "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": false,
+  "cmake.cmakePath": "D:/vs code/tools/cmake/bin/cmake.exe",
+  "cmake.generator": "Ninja",
+  "cmake.buildDirectory": "${workspaceFolder}/build/${presetName}",
+  "C_Cpp.default.compilerPath": "D:/vs code/tools/gcc-arm-none-eabi/bin/arm-none-eabi-gcc.exe"
+}
+```
+
+### 2.3 安装扩展
+
+在仓库根目录执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
+```
+
+或者手动安装：
+
+```powershell
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.3.1.vsix --force
+```
+
+还需要安装：
+
+```text
+ms-vscode.cpptools
+ms-vscode.cmake-tools
+marus25.cortex-debug
+```
+
+完整扩展清单见 `profiles/develop32/extensions.txt`。
+
+## 3. 打开模板工程
+
+复制：
+
+```text
+templates\stm32f103_can
+```
+
+到你的工作目录，例如：
+
+```text
+D:\Desktop\file\code\stm32\stm32f103_can
+```
+
+然后用 VS Code 的 `develop32` Profile 打开这个目录。
+
+### 3.1 工程配置
+
+编辑 `stm32.project.json`：
+
+```json
+{
+    "name": "stm32f103_can",
+    "device": "STM32F103VE",
+    "buildPreset": "debug",
+    "openocdTarget": "target/stm32f1x.cfg",
+    "debugConfig": "DAPLink: STM32F103VE",
+    "serial": {
+        "port": "",
+        "baudRate": 115200
+    }
+}
+```
+
+- `name` 必须与 `CMakeLists.txt` 的 target 一致
+- `buildPreset` 对应 `CMakePresets.json`
+- `openocdTarget` 由芯片系列决定：F1 用 `target/stm32f1x.cfg`，F4 用 `target/stm32f4x.cfg`
+- `serial` 由状态栏选择串口时自动写入
+
+### 3.2 编译
+
+命令行等价于：
+
+```powershell
+cmake --preset debug
+cmake --build --preset debug --parallel
+```
+
+VS Code 里也可以直接点击状态栏 `Build`。
+
+产物：
+
+```text
+build\debug\stm32f103_can.elf
+build\debug\stm32f103_can.hex
+build\debug\stm32f103_can.bin
+build\debug\stm32f103_can.map
+```
+
+### 3.3 烧录
+
+确保 DAPLink 和目标板连接：
+
+| DAPLink | STM32 |
+|---|---|
+| SWDIO | SWDIO / PA13 |
+| SWCLK | SWCLK / PA14 |
+| GND | GND |
+| 3V3 | 3V3（按板子电平选择） |
+| NRST | NRST（本板必须接） |
+
+点击状态栏 `Flash`，或运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\stm32-workflow.ps1 `
+  -Action flash -ProjectRoot .\templates\stm32f103_can
+```
+
+本板已验证的 OpenOCD 关键参数：
+
+```text
+transport select swd
+adapter speed 100
+reset_config srst_only srst_nogate connect_assert_srst
+program <elf> verify reset exit
+```
+
+### 3.4 调试
+
+点击状态栏 `Debug`，使用 `.vscode/launch.json` 中的 `DAPLink: STM32F103VE` 配置。
+
+### 3.5 串口
+
+点击状态栏 `Select Port`：
+
+- 选择串口（显示设备名称和厂商）
+- 选择波特率
+- 打开串口监视器
+
+选择结果写入当前工程的 `stm32.project.json`，不同工程互不影响。
+
+串口监视器通过：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\stm32-workflow.ps1 `
+  -Action serial -ProjectRoot <工程目录>
+```
+
+## 4. 工作流脚本
+
+脚本位置：
+
+```text
+scripts\stm32-workflow.ps1
+```
+
+支持的 Action：
+
+```text
+build   编译
+flash   编译 + OpenOCD 烧录
+clean   清理构建目录
+serial  打开串口监视器
+```
+
+脚本从 `stm32.project.json` 读取 target、build preset 和 OpenOCD target。工具链根目录由 `STM32_TOOLS_ROOT` 控制，未设置时默认 `D:\vs code\tools`。
+
+## 5. 本地扩展
+
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.3.1.vsix`。
+
+状态栏提供：
+
+```text
+Build  Flash  Clean  Debug  🔌 Select Port
+```
+
+- `Build`：编译
+- `Flash`：编译并烧录
+- `Clean`：清理
+- `Debug`：启动 Cortex-Debug
+- `Select Port`：串口选择、波特率、串口监视器
+
+脚本路径可以用环境变量覆盖：
+
+```powershell
+$env:STM32_WORKFLOW_SCRIPT = 'D:\your-tools\stm32-workflow\stm32-workflow.ps1'
+```
+
+## 6. 其他芯片
+
+当前模板是 STM32F103 参数：
+
+- `-mcpu=cortex-m3`
+- `-mfloat-abi=soft`
+- `STM32F10X_HD`
+- `USE_STDPERIPH_DRIVER`
+- `target/stm32f1x.cfg`
+- 512 KB Flash / 64 KB RAM
+
+F407 需要改为 `cortex-m4`、`STM32F40_41xxx`、`target/stm32f4x.cfg`、128 KB RAM 和对应的 GCC 启动文件/链接脚本。CW32/GD32 还需要厂商的启动文件、链接脚本和烧录算法；不要直接复用 F103 的链接脚本。
+
+## 7. 安全
+
+仓库不包含：
+
+- API Key、Token、账号密码
+- `build/`、`Output/`、`Listing/`
+- 工具链二进制
+- 个人 VS Code 全局配置
+
+如果更换工具链路径，只改本地配置或环境变量，不要提交个人路径和密钥。

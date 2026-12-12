@@ -1,0 +1,15 @@
+build/
+Output/
+Listing/
+*.uvguix.*
+*.uvoptx
+*.uvprojx.bak
+*.elf
+*.hex
+*.bin
+*.map
+*.o
+*.d
+*.log
+.vs/
+.DS_Store

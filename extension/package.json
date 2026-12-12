@@ -1,0 +1,85 @@
+{
+  "name": "stm32-workflow",
+  "displayName": "STM32 Workflow",
+  "description": "Build, flash, clean, debug and select a serial port for the current STM32 CMake project.",
+  "version": "0.3.1",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "stm32Workflow.build",
+        "title": "STM32: 编译 (Build)",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "stm32Workflow.flash",
+        "title": "STM32: 烧录 (Flash)",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "stm32Workflow.clean",
+        "title": "STM32: 清理 (Clean)",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "stm32Workflow.debug",
+        "title": "STM32: 调试 (Debug)",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "stm32Workflow.serial",
+        "title": "STM32: 串口 (Serial)",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "stm32Workflow.selectSerialPort",
+        "title": "STM32: 选择串口"
+      },
+      {
+        "command": "stm32Workflow.selectBaudRate",
+        "title": "STM32: 选择串口波特率"
+      },
+      {
+        "command": "stm32Workflow.openSerialMonitor",
+        "title": "STM32: 打开串口监视器"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "stm32Workflow.build",
+          "when": "view == workbench.explorer.fileView",
+          "group": "navigation@10"
+        },
+        {
+          "command": "stm32Workflow.flash",
+          "when": "view == workbench.explorer.fileView",
+          "group": "navigation@11"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "stm32Workflow.build",
+          "when": "resourceExtname == .c || resourceExtname == .h",
+          "group": "navigation@10"
+        },
+        {
+          "command": "stm32Workflow.flash",
+          "when": "resourceExtname == .c || resourceExtname == .h",
+          "group": "navigation@11"
+        }
+      ]
+    }
+  }
+}
