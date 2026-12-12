@@ -271,7 +271,7 @@ RTT 需要目标固件集成 SEGGER RTT；SWO 需要固件打开 ITM/SWO 输出�
 
 点击状态栏 `Select Port`：
 
-- 选择串口（显示设备名称和厂商）
+- 选择串口（显示设备名称、厂商和 VID/PID；CH340/DAPLink 优先）
 - 选择波特率
 - 选择发送行尾：`None` / `CR` / `LF` / `CRLF`
 - 开关时间戳
