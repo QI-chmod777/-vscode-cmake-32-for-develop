@@ -9,8 +9,7 @@
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_MAKE_PROGRAM": "$env{STM32_TOOLS_ROOT}/ninja/ninja.exe"
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
     {
