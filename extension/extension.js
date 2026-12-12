@@ -10,6 +10,7 @@ const { resolveBuildContext } = require('./lib/buildContext');
 const { buildDebugConfiguration } = require('./lib/debug');
 const { discoverProjectRoots } = require('./lib/projects');
 const { loadBspTargets } = require('./lib/bsp');
+const { parseKeilProject } = require('./lib/keil');
 
 const DEFAULT_BAUD = 115200;
 const SOURCE_EXTENSIONS = /\.(c|h|cpp|hpp|s|S|ld|cmake)$/;
@@ -886,23 +887,31 @@ async function importKeil() {
         } catch {
         }
     }
-    const readTag = (tag) => {
-        const match = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'i'));
-        return match ? match[1].trim() : '';
-    };
-    const readLastNonEmptyTag = (tag) => {
-        const matches = [...xml.matchAll(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'gi'))];
-        return matches.map((match) => match[1].trim()).filter(Boolean).pop() || '';
-    };
-    const device = readTag('Device');
-    const targetName = readTag('TargetName');
-    if (!device || !targetName || !/<Project[\s>]/i.test(xml)) {
-        showError('不是有效的 Keil .uvprojx：缺少 Project/Device/TargetName');
+    const targets = parseKeilProject(xml);
+    if (targets.length === 0 || !/<Project[\s>]/i.test(xml)) {
+        showError('不是有效的 Keil .uvprojx：没有找到 Target');
         return;
     }
-    const defines = readTag('Define');
-    const includes = readLastNonEmptyTag('IncludePath');
-    const filePaths = [...xml.matchAll(/<FilePath[^>]*>([\s\S]*?)<\/FilePath>/gi)].map((match) => match[1].trim());
+    let target = targets[0];
+    if (targets.length > 1) {
+        const pickedTarget = await vscode.window.showQuickPick(
+            targets.map((item) => ({
+                label: item.targetName || '未命名 Target',
+                description: item.device || '',
+                target: item
+            })),
+            { placeHolder: '选择要迁移的 Keil Target' }
+        );
+        if (!pickedTarget) {
+            return;
+        }
+        target = pickedTarget.target;
+    }
+    const { targetName, device, defines, includePaths, files, counts } = target;
+    if (!device || !targetName) {
+        showError('Keil Target 缺少 Device 或 TargetName');
+        return;
+    }
     const parent = await vscode.window.showOpenDialog({
         canSelectFolders: true,
         canSelectFiles: false,
@@ -913,16 +922,19 @@ async function importKeil() {
     }
     const root = parent[0].fsPath;
     const preset = findTarget(device, getAvailableTargets(root));
-    fs.mkdirSync(path.join(root, '.vscode'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.vscode', 'keil-import.json'), `${JSON.stringify({
+    const report = {
         source: uvprojx,
         targetName,
         device,
         matchedBsp: preset?.device || null,
         defines,
-        includePaths: includes,
-        sourceFiles: filePaths
-    }, null, 4)}\n`, 'utf8');
+        includePaths,
+        sourceFiles: files,
+        counts,
+        groups: target.groups
+    };
+    fs.mkdirSync(path.join(root, '.vscode'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.vscode', 'keil-import.json'), `${JSON.stringify(report, null, 4)}\n`, 'utf8');
     if (!preset) {
         vscode.window.showWarningMessage(`Keil 工程信息已提取（${targetName}），但 ${device} 没有匹配 BSP；未生成 stm32.project.json，避免用 F103 模板错误编译。`);
         return;
@@ -940,7 +952,14 @@ async function importKeil() {
         config.svdFile = preset.svdFile;
     }
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
-    vscode.window.showInformationMessage(`Keil 工程信息已导入: ${targetName} (${filePaths.length} 个源文件)`);
+    if (outputChannel) {
+        outputChannel.appendLine(`Keil import: ${targetName} (${device})`);
+        outputChannel.appendLine(`  BSP: ${preset.device}`);
+        outputChannel.appendLine(`  C/C++/ASM/Header: ${counts.c}/${counts.cpp}/${counts.asm}/${counts.header}`);
+        outputChannel.appendLine(`  Include paths: ${includePaths.length}`);
+        outputChannel.appendLine(`  Groups: ${target.groups.map((group) => `${group.name}(${group.files.length})`).join(', ')}`);
+    }
+    vscode.window.showInformationMessage(`Keil 工程信息已导入: ${targetName} (${files.length} 个文件, BSP ${preset.device})`);
 }
 
 function latestSourceMtime(root) {

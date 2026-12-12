@@ -2,7 +2,7 @@
   "name": "stm32-workflow",
   "displayName": "STM32 Workflow",
   "description": "STM32 CMake workflow: build, flash, debug, serial monitor, target/probe selection, size report and project tools.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "local",
   "license": "MIT",
   "engines": {

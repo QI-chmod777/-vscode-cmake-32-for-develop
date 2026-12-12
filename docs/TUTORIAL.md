@@ -104,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 或者手动安装：
 
 ```powershell
-code --profile develop32 --install-extension .\packages\stm32-workflow-0.7.0.vsix --force
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.0.vsix --force
 ```
 
 还需要安装：
@@ -347,9 +347,11 @@ STM32: 导入 Keil 工程信息
 
 选择一个 `.uvprojx` 和目标目录后，会：
 
-- 读取 `Device`、`TargetName`、宏定义、Include 路径和源文件列表
+- 按 `<Target>` 分块读取；有多个 Target 时先选择要迁移的目标
+- 读取 `Device`、`TargetName`、宏定义、Include 路径、文件分组和源文件统计
 - 仅在匹配到 BSP 时写入 `stm32.project.json`
 - 写入 `.vscode/keil-import.json` 作为后续 CMake 迁移的清单；未匹配 BSP 时只生成清单并给出警告
+- 在输出面板显示 C/C++/ASM/Header 数量和分组统计
 
 注意：导入不会自动生成完整的 CMakeLists；需要按工程的实际库结构和启动文件补齐。
 
@@ -374,7 +376,7 @@ serial  打开串口监视器
 
 ## 5. 本地扩展
 
-源码在 `extension/`，安装包在 `packages/stm32-workflow-0.7.0.vsix`。
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.0.vsix`。
 
 状态栏提供：
 

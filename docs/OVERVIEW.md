@@ -1,7 +1,7 @@
 # STM32 VS Code 工作流概览
 
 适用仓库：`vscode-cmake-32-for-develop`  
-扩展版本：`local.stm32-workflow@0.7.0`
+扩展版本：`local.stm32-workflow@0.8.0`
 参考工程：`templates/stm32f103_can`（STM32F103VET6）  
 最后验证：2026-12-12
 
@@ -30,7 +30,7 @@ VS Code + CMake + Ninja + arm-none-eabi-gcc + OpenOCD
 
 ### 状态栏与命令
 
-扩展 v0.7.0 注册 19 个命令，状态栏提供：
+扩展 v0.8.0 注册 19 个命令，状态栏提供：
 
 ```text
 Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 Env]
@@ -93,7 +93,7 @@ Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 
 ### 工程工具
 
 - **新工程**：从模板复制，更新工程名、CMake `project()` 和 `launch.json` executable
-- **Keil 导入**：读取 `.uvprojx` 的 Device/TargetName/Define/IncludePath/FilePath，写 `stm32.project.json` 和 `.vscode/keil-import.json`；不生成完整 CMakeLists
+- **Keil 导入**：按 `<Target>` 分块解析；多 Target 时先选择；读取 Device/TargetName/Define/IncludePath/分组文件，写 `stm32.project.json` 和 `.vscode/keil-import.json`；不生成完整 CMakeLists
 - **多工程**：单根工作区递归发现嵌套 `stm32.project.json`（跳过 `build/.git/node_modules/Output/Listing`），支持状态栏切换
 - **BSP**：每个 `BSP/<id>/` 包含 `bsp.json` 和 `bsp.cmake`；新增同系列芯片优先新增 BSP 目录
 
@@ -124,6 +124,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\stm32-workflow.ps1 `
 | 项目 | 状态 |
 |---|---|
 | F103 编译 | 通过 |
+| F103 BSP 模板编译 | 通过（`BSP/STM32F103VE`，Flash 17,696 B / RAM 2,400 B） |
+| 外部短构建目录 | 通过（同一 SHA-1 哈希目录） |
+| 多工程发现 | 单元测试通过，VS Code 端到端待验证 |
 | Flash/RAM Size | 通过 |
 | DAPLink/CMSIS-DAP 烧录 | 通过，`Verified OK` |
 | CH340 COM3 识别/打开 | 通过 |

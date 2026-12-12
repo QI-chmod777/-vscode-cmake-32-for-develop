@@ -5,7 +5,7 @@
 包含：
 
 - `develop32` VS Code Profile 的设置和扩展清单
-- 本地扩展 `local.stm32-workflow` v0.7.0（Build / Flash / Clean / Debug / Serial / Target / Size）
+- 本地扩展 `local.stm32-workflow` v0.8.0（Build / Flash / Clean / Debug / Serial / Target / Size）
 - 统一 PowerShell 工作流脚本（编译、烧录、清理、串口监视）
 - STM32F103VET6 标准外设库 CMake 工程模板（BSP 目录管理芯片参数）
 - DAPLink + OpenOCD 烧录/调试配置
@@ -56,7 +56,7 @@ $env:STM32_TOOLS_ROOT = 'D:\your-tools'
 powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 ```
 
-脚本会把 `packages\stm32-workflow-0.7.0.vsix` 安装到 `develop32` Profile。
+脚本会把 `packages\stm32-workflow-0.8.0.vsix` 安装到 `develop32` Profile。
 
 主要扩展：
 
@@ -160,7 +160,7 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 │  └─ extensions.txt           # 扩展列表
 ├─ extension/                  # 本地扩展源码
 ├─ packages/
-│  └─ stm32-workflow-0.7.0.vsix
+│  └─ stm32-workflow-0.8.0.vsix
 ├─ scripts/
 │  ├─ stm32-workflow.ps1       # Build/Flash/Clean/Serial 脚本
 │  ├─ install-extension.ps1
