@@ -46,7 +46,7 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
 - 多工程时显示工程切换按钮
 
 资源管理器标题栏和 C/C++ 编辑器标题栏也提供 `Build` / `Flash` 按钮。
-扩展安装包：`D:\vs code\tools\stm32-workflow-0.8.3.vsix`
+扩展安装包：`D:\vs code\tools\stm32-workflow-0.8.4.vsix`
 
 串口操作：
 

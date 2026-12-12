@@ -65,15 +65,6 @@ function getProjectFolders() {
 
 function getProjectRoot() {
     const folders = getProjectFolders();
-    if (selectedProjectRoot && folders.some((folder) => path.resolve(folder.fsPath) === path.resolve(selectedProjectRoot))) {
-        return selectedProjectRoot;
-    }
-    if (selectedProjectRoot) {
-        selectedProjectRoot = undefined;
-        if (extensionContext) {
-            extensionContext.workspaceState.update('stm32.selectedProjectRoot', undefined);
-        }
-    }
 
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor) {
@@ -86,6 +77,19 @@ function getProjectRoot() {
             .sort((left, right) => right.fsPath.length - left.fsPath.length)[0];
         if (activeProject) {
             return activeProject.fsPath;
+        }
+        // Do not silently build the first configured project when the active
+        // file belongs to another folder (for example a non-CMake Keil tree).
+        return undefined;
+    }
+
+    if (selectedProjectRoot && folders.some((folder) => path.resolve(folder.fsPath) === path.resolve(selectedProjectRoot))) {
+        return selectedProjectRoot;
+    }
+    if (selectedProjectRoot) {
+        selectedProjectRoot = undefined;
+        if (extensionContext) {
+            extensionContext.workspaceState.update('stm32.selectedProjectRoot', undefined);
         }
     }
     return folders[0] ? folders[0].fsPath : undefined;
@@ -1165,5 +1169,5 @@ function deactivate() {
 module.exports = {
     activate,
     deactivate,
-    __test: { getAvailableTargets, getBuildGuard, getProjectConfig }
+    __test: { getAvailableTargets, getBuildGuard, getProjectConfig, getProjectRoot }
 };
