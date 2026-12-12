@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.22)
 project(f103c8_led C ASM)
 
 set(CMAKE_C_STANDARD 11)
