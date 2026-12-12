@@ -54,7 +54,7 @@ VS Code 也可以在 `develop32` Profile 设置中修改：
 "stm32Workflow.toolsRoot": "D:/your-tools"
 ```
 
-环境变量优先级高于 Profile 设置。
+环境变量优先级高于 Profile 设置。`tasks.json`、`launch.json` 中的绝对路径仍是示例，换盘时需要同步修改；`stm32-workflow.ps1` 的构建/Flash/串口会自动使用 `STM32_TOOLS_ROOT`。
 
 ## 2. VS Code Profile
 
