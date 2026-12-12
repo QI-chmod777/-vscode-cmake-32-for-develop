@@ -1,10 +1,20 @@
 'use strict';
 
 const crypto = require('crypto');
+const os = require('os');
 const path = require('path');
 
-function buildHash(root, device) {
-    const key = `${path.resolve(root).toLowerCase()}|${String(device || '').toUpperCase()}`;
+function defaultExternalBuildRoot() {
+    return path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'STM32Build');
+}
+
+function targetKey(config) {
+    return String(config.bsp || config.device || '').toUpperCase();
+}
+
+function buildHash(root, configOrDevice) {
+    const config = typeof configOrDevice === 'string' ? { device: configOrDevice } : (configOrDevice || {});
+    const key = `${path.resolve(root).toLowerCase()}|${targetKey(config)}`;
     return crypto.createHash('sha1').update(key).digest('hex').slice(0, 8);
 }
 
@@ -27,12 +37,12 @@ function resolveBuildContext(root, config) {
     const preset = config.buildPreset || 'debug';
     const name = config.name || path.basename(root);
     const external = shouldUseExternal(root, config);
-    if (external && !config.externalBuildRoot) {
-        throw new Error('externalBuildRoot is required when buildDirectoryMode is external (or when auto selects it)');
-    }
+    const bsp = config.bsp ? String(config.bsp) : '';
     const directory = external
-        ? path.join(config.externalBuildRoot, buildHash(root, config.device), preset)
-        : path.join(root, 'build', preset);
+        ? path.join(config.externalBuildRoot || defaultExternalBuildRoot(), buildHash(root, config), preset)
+        : bsp
+            ? path.join(root, 'build', bsp, preset)
+            : path.join(root, 'build', preset);
     return {
         directory,
         elf: path.join(directory, `${name}.elf`),
@@ -43,4 +53,4 @@ function resolveBuildContext(root, config) {
     };
 }
 
-module.exports = { resolveBuildContext, buildHash, shouldUseExternal };
+module.exports = { resolveBuildContext, buildHash, shouldUseExternal, defaultExternalBuildRoot };

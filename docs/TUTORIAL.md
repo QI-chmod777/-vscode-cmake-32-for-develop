@@ -103,7 +103,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 或者手动安装：
 
 ```powershell
-code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.0.vsix --force
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.1.vsix --force
 ```
 
 还需要安装：
@@ -168,6 +168,7 @@ D:\Desktop\file\code\stm32\stm32f103_can
 - `bsp` 对应 `BSP/<id>/`；有 BSP 目录时，Build/Flash 会使用该 BSP 的芯片参数
 - `buildPreset` 对应 `CMakePresets.json`
 - `buildDirectoryMode` 为 `local` / `external` / `auto`；`auto` 在工程路径超过 120 字符时使用 `externalBuildRoot/<hash>/<preset>`
+- `externalBuildRoot` 留空时默认 `%LOCALAPPDATA%\STM32Build`，也可以显式指定短路径
 - `openocdTarget` 由芯片系列决定：F1 用 `target/stm32f1x.cfg`，F4 用 `target/stm32f4x.cfg`
 - `serial` 由状态栏选择串口时自动写入
 - `flash` 控制烧录探针、传输方式、速率、校验和复位；见 3.3
@@ -186,10 +187,10 @@ VS Code 里也可以直接点击状态栏 `Build`。
 产物：
 
 ```text
-build\debug\stm32f103_can.elf
-build\debug\stm32f103_can.hex
-build\debug\stm32f103_can.bin
-build\debug\stm32f103_can.map
+build\STM32F103VE\debug\stm32f103_can.elf
+build\STM32F103VE\debug\stm32f103_can.hex
+build\STM32F103VE\debug\stm32f103_can.bin
+build\STM32F103VE\debug\stm32f103_can.map
 ```
 
 ### 3.3 烧录
@@ -375,7 +376,7 @@ serial  打开串口监视器
 
 ## 5. 本地扩展
 
-源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.0.vsix`。
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.1.vsix`。
 
 状态栏提供：
 
@@ -386,8 +387,11 @@ Build  Flash  Clean  Debug  🔌 Select Port
 - `Build`：编译
 - `Flash`：编译并烧录
 - `Clean`：清理
-- `Debug`：启动 Cortex-Debug
+- `Debug`：启动 Cortex-Debug（使用当前 BSP 构建目录的 ELF）
 - `Select Port`：串口选择、波特率、串口监视器
+- `Size`：按 ELF 已分配 section 计算 Flash/RAM
+
+快捷键（仅识别到 STM32 工程时）：`Ctrl+Alt+B` Build、`Ctrl+Alt+F` Flash、`Ctrl+Alt+K` Clean、`Ctrl+Alt+D` Debug、`Ctrl+Alt+S` Serial。
 
 脚本路径可以用环境变量覆盖：
 

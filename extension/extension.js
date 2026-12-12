@@ -3,14 +3,15 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const vscode = require('vscode');
-const { TARGETS, findTarget, getMemory } = require('./lib/targets');
+const { LEGACY_TARGETS, findTarget, getMemory } = require('./lib/targets');
 const { resolveWorkflowScript } = require('./lib/paths');
-const { resolveToolsRoot, createToolchain } = require('./lib/toolchain');
+const { resolveToolsRoot, createToolchain, inspectTools } = require('./lib/toolchain');
 const { resolveBuildContext } = require('./lib/buildContext');
 const { buildDebugConfiguration } = require('./lib/debug');
 const { discoverProjectRoots } = require('./lib/projects');
-const { loadBspTargets } = require('./lib/bsp');
-const { parseKeilProject } = require('./lib/keil');
+const { hasBspDirectory, inspectBspTargets } = require('./lib/bsp');
+const { parseKeilProject, mergeKeilConfig } = require('./lib/keil');
+const { parseSizeSections, computeSize } = require('./lib/size');
 
 const DEFAULT_BAUD = 115200;
 const SOURCE_EXTENSIONS = /\.(c|h|cpp|hpp|s|S|ld|cmake)$/;
@@ -160,17 +161,35 @@ function getWorkflowScript(root = getProjectRoot()) {
 }
 
 function getBuildGuard(root, config) {
-    const target = findTarget(config.device, getAvailableTargets(root));
+    const targetKey = config.bsp || config.device;
+    const target = findTarget(targetKey, getAvailableTargets(root));
     if (!target || !target.openocdTarget) {
-        showError(`未找到 ${config.device || '当前芯片'} 的完整 BSP 描述；已阻止使用 F103 模板编译/烧录。`);
+        if (hasBspDirectory(root)) {
+            const invalid = inspectBspTargets(root).invalid
+                .find((item) => String(item.id).toUpperCase() === String(targetKey || '').toUpperCase());
+            if (invalid) {
+                showError(`BSP 校验失败 (${invalid.id}): ${invalid.errors.join('; ')}`);
+                return undefined;
+            }
+        }
+        showError(`未找到 ${config.device || '当前芯片'} 的可用 BSP；已阻止使用 F103 模板编译/烧录。`);
+        return undefined;
+    }
+    const configuredDevice = String(config.device || '').toUpperCase();
+    if (configuredDevice && !configuredDevice.startsWith(String(target.device).toUpperCase())) {
+        showError(`配置的 device ${config.device} 与 BSP ${target.bspId || target.device} 不一致；请重新选择目标`);
         return undefined;
     }
     return target;
 }
 
 function getAvailableTargets(root) {
-    const projectTargets = loadBspTargets(root);
-    return projectTargets.length > 0 ? projectTargets : TARGETS;
+    if (hasBspDirectory(root)) {
+        return inspectBspTargets(root).targets;
+    }
+    const config = getProjectConfig(root);
+    const current = findTarget(config.device, LEGACY_TARGETS);
+    return current ? [current] : [];
 }
 
 
@@ -502,14 +521,14 @@ function getToolChecks() {
     const root = getProjectRoot();
     const tools = getToolchain(root);
     return [
-        { name: 'CMake', path: tools.cmake },
-        { name: 'Ninja', path: tools.ninja },
-        { name: 'ARM GCC', path: tools.gcc },
-        { name: 'ARM GDB', path: tools.gdb },
-        { name: 'ARM size', path: tools.size },
-        { name: 'OpenOCD', path: tools.openocd },
-        { name: 'OpenOCD scripts', path: tools.openocdScripts },
-        { name: 'Workflow script', path: getWorkflowScript(root) }
+        { name: 'CMake', path: tools.cmake, kind: 'file', versionArgs: ['--version'], versionPattern: 'cmake version' },
+        { name: 'Ninja', path: tools.ninja, kind: 'file', versionArgs: ['--version'], versionPattern: '^\\d+\\.\\d+' },
+        { name: 'ARM GCC', path: tools.gcc, kind: 'file', versionArgs: ['--version'], versionPattern: 'arm-none-eabi-gcc' },
+        { name: 'ARM GDB', path: tools.gdb, kind: 'file', versionArgs: ['--version'], versionPattern: 'GNU gdb' },
+        { name: 'ARM size', path: tools.size, kind: 'file', versionArgs: ['--version'], versionPattern: 'GNU size' },
+        { name: 'OpenOCD', path: tools.openocd, kind: 'file', versionArgs: ['--version'], versionPattern: 'Open On-Chip Debugger' },
+        { name: 'OpenOCD scripts', path: tools.openocdScripts, kind: 'dir' },
+        { name: 'Workflow script', path: getWorkflowScript(root), kind: 'file' }
     ];
 }
 
@@ -527,16 +546,21 @@ function updateEnvironmentItem() {
     }
 }
 
-function checkEnvironment() {
+async function checkEnvironment() {
     if (!outputChannel) {
         return;
     }
     outputChannel.clear();
-    const checks = getToolChecks();
     outputChannel.appendLine('STM32 Workflow environment');
-    for (const check of checks) {
-        const exists = fs.existsSync(check.path);
-        outputChannel.appendLine(`${exists ? '[OK]  ' : '[MISS]'} ${check.name}: ${check.path}`);
+    const results = await inspectTools(getToolChecks());
+    for (const result of results) {
+        if (result.status === 'missing') {
+            outputChannel.appendLine(`[MISS] ${result.name}: ${result.path}`);
+        } else if (result.status === 'invalid') {
+            outputChannel.appendLine(`[INVALID] ${result.name}: ${result.path} (${result.error})`);
+        } else {
+            outputChannel.appendLine(`[OK] ${result.name}: ${result.path}${result.version ? ` (${result.version})` : ''}`);
+        }
     }
     outputChannel.show(true);
     updateEnvironmentItem();
@@ -553,7 +577,7 @@ function updateTargetItem() {
     }
     const config = getProjectConfig(root);
     const probe = config.flash?.probe || 'cmsis-dap';
-    const supported = findTarget(config.device, getAvailableTargets(root));
+    const supported = findTarget(config.bsp || config.device, getAvailableTargets(root));
     targetItem.text = `${supported ? '$(chip)' : '$(warning)'} ${config.device || 'Unknown'} · ${probe}`;
     targetItem.tooltip = `STM32 目标: ${config.device || 'Unknown'}\n烧录探针: ${probe}\nOpenOCD: ${config.openocdTarget || '未配置'}${supported ? '' : '\n当前没有匹配 BSP，Build/Flash/Debug 已阻止'}`;
     targetItem.show();
@@ -719,30 +743,17 @@ function readSize(root, config) {
             reject(new Error(`size tool not found: ${sizeTool}`));
             return;
         }
-        execFile(sizeTool, ['-B', elf], { timeout: 5000, windowsHide: true }, (error, stdout) => {
+        execFile(sizeTool, ['-A', elf], { timeout: 5000, windowsHide: true }, (error, stdout) => {
             if (error) {
                 reject(error);
                 return;
             }
-            const line = (stdout || '').split(/\r?\n/).find((item) => /^\s*\d+\s+\d+\s+\d+/.test(item));
-            const fields = line ? line.trim().split(/\s+/).map(Number) : [];
-            if (fields.length < 3) {
-                reject(new Error(`unexpected size output: ${stdout}`));
-                return;
+            try {
+                const memory = getMemory(config, getAvailableTargets(root));
+                resolve(computeSize(parseSizeSections(stdout), memory));
+            } catch (parseError) {
+                reject(parseError);
             }
-            const memory = getMemory(config, getAvailableTargets(root));
-            const flash = fields[0] + fields[1];
-            const ram = fields[1] + fields[2];
-            resolve({
-                text: fields[0],
-                data: fields[1],
-                bss: fields[2],
-                flash,
-                ram,
-                memory,
-                flashPct: (flash / memory.flash) * 100,
-                ramPct: (ram / memory.ram) * 100
-            });
         });
     });
 }
@@ -907,7 +918,7 @@ async function importKeil() {
         }
         target = pickedTarget.target;
     }
-    const { targetName, device, defines, includePaths, files, counts } = target;
+    const { targetName, device, defines, includePaths, files, counts, fileOptions } = target;
     if (!device || !targetName) {
         showError('Keil Target 缺少 Device 或 TargetName');
         return;
@@ -931,6 +942,7 @@ async function importKeil() {
         includePaths,
         sourceFiles: files,
         counts,
+        fileOptions,
         groups: target.groups
     };
     fs.mkdirSync(path.join(root, '.vscode'), { recursive: true });
@@ -940,23 +952,18 @@ async function importKeil() {
         return;
     }
     const configPath = path.join(root, 'stm32.project.json');
-    const config = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
-    config.name = targetName;
-    config.device = preset.device;
-    config.bsp = preset.bspId || preset.device;
-    config.buildPreset = config.buildPreset || 'debug';
-    config.openocdTarget = preset.openocdTarget;
-    config.debugConfig = `DAPLink: ${preset.device}`;
-    config.memory = { flash: preset.flash, ram: preset.ram };
-    if (preset.svdFile) {
-        config.svdFile = preset.svdFile;
+    const existingConfig = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
+    const merged = mergeKeilConfig(existingConfig, target, preset);
+    fs.writeFileSync(configPath, `${JSON.stringify(merged.config, null, 4)}\n`, 'utf8');
+    if (merged.namePreserved && merged.previousName !== targetName) {
+        vscode.window.showWarningMessage(`项目名称保留为 ${merged.previousName}，未用 Keil TargetName ${targetName} 覆盖。`);
     }
-    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
     if (outputChannel) {
         outputChannel.appendLine(`Keil import: ${targetName} (${device})`);
         outputChannel.appendLine(`  BSP: ${preset.device}`);
+        outputChannel.appendLine(`  Project name: ${merged.config.name}${merged.namePreserved ? ' (preserved)' : ''}`);
         outputChannel.appendLine(`  C/C++/ASM/Header: ${counts.c}/${counts.cpp}/${counts.asm}/${counts.header}`);
-        outputChannel.appendLine(`  Include paths: ${includePaths.length}`);
+        outputChannel.appendLine(`  Include paths: ${includePaths.length}, file overrides: ${fileOptions.length}`);
         outputChannel.appendLine(`  Groups: ${target.groups.map((group) => `${group.name}(${group.files.length})`).join(', ')}`);
     }
     vscode.window.showInformationMessage(`Keil 工程信息已导入: ${targetName} (${files.length} 个文件, BSP ${preset.device})`);
@@ -1029,22 +1036,23 @@ async function debugProject() {
         if (!built) {
             return;
         }
+        if (!fs.existsSync(elf)) {
+            showError(`编译后未找到 ELF: ${elf}`);
+            return;
+        }
     }
     try {
         const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
-        if (folder) {
-            const mode = /RTT/i.test(config.debugConfig || '') ? 'rtt'
-                : /SWO/i.test(config.debugConfig || '') ? 'swo' : 'plain';
-            const debugConfiguration = buildDebugConfiguration(root, config, getToolchain(root), mode);
-            let started = await vscode.debug.startDebugging(folder, debugConfiguration);
-            if (!started && config.debugConfig) {
-                started = await vscode.debug.startDebugging(folder, config.debugConfig);
-            }
-            if (!started) {
-                showError(`调试配置启动失败: ${config.device}`);
-            }
-        } else {
-            await vscode.commands.executeCommand('workbench.action.debug.start');
+        if (!folder) {
+            showError('当前工程不在 VS Code 工作区中，无法启动调试');
+            return;
+        }
+        const mode = /RTT/i.test(config.debugConfig || '') ? 'rtt'
+            : /SWO/i.test(config.debugConfig || '') ? 'swo' : 'plain';
+        const debugConfiguration = buildDebugConfiguration(root, config, getToolchain(root), mode);
+        const started = await vscode.debug.startDebugging(folder, debugConfiguration);
+        if (!started) {
+            showError(`调试配置启动失败: ${debugConfiguration.name} (${debugConfiguration.executable})`);
         }
     } catch (error) {
         showError(`调试启动失败: ${error.message}`);
@@ -1053,6 +1061,7 @@ async function debugProject() {
 
 function updateVisibility() {
     const visible = Boolean(getProjectRoot());
+    vscode.commands.executeCommand('setContext', 'stm32Workflow.hasProject', visible);
     for (const item of items) {
         if (visible) {
             item.show();
@@ -1148,4 +1157,8 @@ function deactivate() {
     }
 }
 
-module.exports = { activate, deactivate };
+module.exports = {
+    activate,
+    deactivate,
+    __test: { getAvailableTargets, getBuildGuard }
+};

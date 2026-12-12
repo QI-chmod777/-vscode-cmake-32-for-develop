@@ -17,4 +17,6 @@ BSP/
 - `BSP_DEFINITIONS`：芯片宏和外设库宏
 - `BSP_LINKER_SCRIPT`：链接脚本
 
+扩展会校验上述变量和 `bsp.json` 的 `id`、`memory`、`openocd.target`、`svd`。校验失败时该 BSP 不会出现在目标列表中，Build/Flash/Debug 会直接报错。
+
 新增芯片时复制一个现有 BSP 目录，修改上述变量和 `bsp.json`，再在 `stm32.project.json` 中把 `bsp` 改成新目录名。不要直接修改扩展的 `TARGETS` 数组。

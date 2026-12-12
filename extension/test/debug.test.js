@@ -14,6 +14,7 @@ const tools = {
 test('debug configuration uses resolved toolchain, ELF, SVD and probe settings', () => {
     const config = {
         name: 'demo',
+        bsp: 'STM32F103VE',
         device: 'STM32F103VE',
         buildPreset: 'debug',
         openocdTarget: 'target/stm32f1x.cfg',
@@ -24,7 +25,7 @@ test('debug configuration uses resolved toolchain, ELF, SVD and probe settings',
     assert.equal(debug.name, 'CMSIS-DAP: STM32F103VE');
     assert.equal(debug.serverpath, tools.openocd);
     assert.equal(debug.armToolchainPath, tools.armBin);
-    assert.equal(debug.executable, path.join('C:\\project', 'build', 'debug', 'demo.elf'));
+    assert.equal(debug.executable, path.join('C:\\project', 'build', 'STM32F103VE', 'debug', 'demo.elf'));
     assert.equal(debug.svdFile, path.join('C:\\project', 'Doc', 'STM32F103xx.svd'));
     assert.deepEqual(debug.configFiles, ['interface/cmsis-dap.cfg', 'target/stm32f1x.cfg']);
     assert.deepEqual(debug.openOCDLaunchCommands, ['transport select swd', 'adapter speed 200', 'reset_config srst_only']);

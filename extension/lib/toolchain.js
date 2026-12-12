@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 
 function resolveToolsRoot(options) {
     const exists = options.exists || fs.existsSync;
@@ -33,4 +34,45 @@ function createToolchain(root) {
     };
 }
 
-module.exports = { resolveToolsRoot, createToolchain };
+function defaultRunner(file, args) {
+    return new Promise((resolve, reject) => {
+        execFile(file, args, { timeout: 5000, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+            if (error) {
+                error.output = `${stdout || ''}${stderr || ''}`;
+                reject(error);
+                return;
+            }
+            resolve(`${stdout || ''}${stderr || ''}`);
+        });
+    });
+}
+
+async function inspectTools(definitions, options = {}) {
+    const exists = options.exists || fs.existsSync;
+    const run = options.run || defaultRunner;
+    const results = [];
+    for (const definition of definitions) {
+        if (!exists(definition.path)) {
+            results.push({ ...definition, status: 'missing' });
+            continue;
+        }
+        if (definition.kind === 'dir' || !definition.versionArgs) {
+            results.push({ ...definition, status: 'ok', version: '' });
+            continue;
+        }
+        try {
+            const output = await run(definition.path, definition.versionArgs);
+            results.push({ ...definition, status: 'ok', version: String(output).split(/\r?\n/).find(Boolean) || '' });
+        } catch (error) {
+            const output = String(error.output || '');
+            if (definition.versionPattern && new RegExp(definition.versionPattern, 'i').test(output)) {
+                results.push({ ...definition, status: 'ok', version: output.split(/\r?\n/).find(Boolean) || '' });
+            } else {
+                results.push({ ...definition, status: 'invalid', error: error.message });
+            }
+        }
+    }
+    return results;
+}
+
+module.exports = { resolveToolsRoot, createToolchain, inspectTools };

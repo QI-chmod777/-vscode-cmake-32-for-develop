@@ -36,3 +36,15 @@ test('discoverProjectRoots returns the workspace root when it is a project', () 
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('discoverProjectRoots keeps a parent project and its child project', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stm32-parent-'));
+    try {
+        fs.writeFileSync(path.join(root, 'stm32.project.json'), '{}');
+        fs.mkdirSync(path.join(root, 'child'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'child', 'stm32.project.json'), '{}');
+        assert.deepEqual(discoverProjectRoots(root).sort(), [root, path.join(root, 'child')].sort());
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});

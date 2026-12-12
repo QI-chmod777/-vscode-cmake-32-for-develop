@@ -69,9 +69,10 @@ function Get-BuildContext {
     if ($external) {
         $externalRoot = [string]$config.externalBuildRoot
         if (-not $externalRoot) {
-            throw 'externalBuildRoot is required when buildDirectoryMode is external (or when auto selects it)'
+            $externalRoot = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'STM32Build' } else { Join-Path ([System.IO.Path]::GetTempPath()) 'STM32Build' }
         }
-        $key = [System.IO.Path]::GetFullPath($ProjectRoot).ToLowerInvariant() + '|' + ([string]$config.device).ToUpperInvariant()
+        $targetKey = if ($config.bsp) { [string]$config.bsp } else { [string]$config.device }
+        $key = [System.IO.Path]::GetFullPath($ProjectRoot).ToLowerInvariant() + '|' + $targetKey.ToUpperInvariant()
         $sha1 = [System.Security.Cryptography.SHA1]::Create()
         try {
             $hashBytes = $sha1.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($key))
@@ -81,6 +82,9 @@ function Get-BuildContext {
         }
         $hash = -join ($hashBytes[0..3] | ForEach-Object { $_.ToString('x2') })
         $directory = Join-Path (Join-Path $externalRoot $hash) $preset
+    }
+    elseif ($config.bsp) {
+        $directory = Join-Path (Join-Path (Join-Path $ProjectRoot 'build') ([string]$config.bsp)) $preset
     }
     else {
         $directory = Join-Path $ProjectRoot ("build/" + $preset)
@@ -113,6 +117,41 @@ function Assert-BuildPath([object]$Build) {
     }
 }
 
+function Assert-Bsp {
+    if (-not $config.bsp) {
+        return
+    }
+    $bspId = [string]$config.bsp
+    if ($bspId -match '[\\/]' -or $bspId -eq '.' -or $bspId -eq '..') {
+        throw "Invalid BSP id: $bspId"
+    }
+    $bspDir = Join-Path (Join-Path $ProjectRoot 'BSP') $bspId
+    $descriptor = Join-Path $bspDir 'bsp.json'
+    if (-not (Test-Path -LiteralPath $descriptor)) {
+        throw "BSP descriptor not found: $descriptor"
+    }
+    $bsp = Get-Content -LiteralPath $descriptor -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ([string]$bsp.id -ne $bspId) {
+        throw "BSP id ($($bsp.id)) does not match directory ($bspId)"
+    }
+    if (-not $bsp.memory -or [int64]$bsp.memory.flash -le 0 -or [int64]$bsp.memory.ram -le 0) {
+        throw "BSP memory.flash/memory.ram must be positive: $bspId"
+    }
+    if (-not $bsp.openocd -or -not $bsp.openocd.target) {
+        throw "BSP openocd.target is missing: $bspId"
+    }
+    $bspCmake = Join-Path $bspDir 'bsp.cmake'
+    if (-not (Test-Path -LiteralPath $bspCmake)) {
+        throw "BSP cmake file not found: $bspCmake"
+    }
+    $cmakeText = Get-Content -LiteralPath $bspCmake -Raw -Encoding UTF8
+    foreach ($variable in @('BSP_MCU_FLAGS', 'BSP_SOURCES', 'BSP_INCLUDE_DIRS', 'BSP_DEFINITIONS', 'BSP_LINKER_SCRIPT')) {
+        if ($cmakeText -notmatch "\b${variable}\b") {
+            throw "BSP cmake is missing ${variable}: $bspCmake"
+        }
+    }
+}
+
 function Get-OpenOcdTarget {
     $target = [string]$config.openocdTarget
     if (-not $target) {
@@ -139,6 +178,7 @@ function Invoke-Build {
     $build = Get-BuildContext
     $buildDir = $build.directory
     Assert-BuildPath $build
+    Assert-Bsp
     if ($config.device -and $config.device -notmatch '^STM32F[14]') {
         throw "Unsupported target '$($config.device)'; only STM32F1/STM32F4 BSPs are available in this version"
     }

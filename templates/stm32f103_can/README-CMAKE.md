@@ -46,7 +46,7 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
 - 多工程时显示工程切换按钮
 
 资源管理器标题栏和 C/C++ 编辑器标题栏也提供 `Build` / `Flash` 按钮。
-扩展安装包：`D:\vs code\tools\stm32-workflow-0.8.0.vsix`
+扩展安装包：`D:\vs code\tools\stm32-workflow-0.8.1.vsix`
 
 串口操作：
 
@@ -114,10 +114,10 @@ cmake --build --preset debug
 
 产物：
 
-- `build\debug\stm32f103_can.elf`
-- `build\debug\stm32f103_can.hex`
-- `build\debug\stm32f103_can.bin`
-- `build\debug\stm32f103_can.map`
+- `build\STM32F103VE\debug\stm32f103_can.elf`
+- `build\STM32F103VE\debug\stm32f103_can.hex`
+- `build\STM32F103VE\debug\stm32f103_can.bin`
+- `build\STM32F103VE\debug\stm32f103_can.map`
 
 ## 烧录
 
@@ -129,7 +129,7 @@ openocd -s "D:\vs code\tools\openocd\openocd\scripts" `
   -c "transport select swd" `
   -c "adapter speed 100" `
   -c "reset_config srst_only srst_nogate connect_assert_srst" `
-  -c "program build/debug/stm32f103_can.elf verify reset exit"
+  -c "program build/STM32F103VE/debug/stm32f103_can.elf verify reset exit"
 ```
 
 也可以在 VS Code 任务里运行 `OpenOCD: flash`。

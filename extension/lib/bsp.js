@@ -3,52 +3,117 @@
 const fs = require('fs');
 const path = require('path');
 
-function loadBspTargets(root) {
+const REQUIRED_FIELDS = ['id', 'vendor', 'family', 'core', 'library'];
+const REQUIRED_CMAKE_VARIABLES = [
+    'BSP_MCU_FLAGS',
+    'BSP_SOURCES',
+    'BSP_INCLUDE_DIRS',
+    'BSP_DEFINITIONS',
+    'BSP_LINKER_SCRIPT'
+];
+
+function hasBspDirectory(root) {
+    try {
+        return fs.statSync(path.join(root, 'BSP')).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+function readJson(file) {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function validateBsp(root, directoryName) {
+    const directory = path.join(root, 'BSP', directoryName);
+    const descriptor = path.join(directory, 'bsp.json');
+    const errors = [];
+    let bsp;
+    try {
+        bsp = readJson(descriptor);
+    } catch (error) {
+        return { id: directoryName, directory, target: undefined, errors: [`bsp.json 无法读取: ${error.message}`] };
+    }
+    if (!bsp || typeof bsp !== 'object' || Array.isArray(bsp)) {
+        return { id: directoryName, directory, target: undefined, errors: ['bsp.json 必须是 JSON 对象'] };
+    }
+    for (const field of REQUIRED_FIELDS) {
+        if (!bsp[field] || typeof bsp[field] !== 'string') {
+            errors.push(`缺少字符串字段 ${field}`);
+        }
+    }
+    if (String(bsp.id || '').toUpperCase() !== String(directoryName).toUpperCase()) {
+        errors.push(`bsp.json 的 id (${bsp.id || '空'}) 必须与目录名 (${directoryName}) 一致`);
+    }
+    const flash = Number(bsp.memory?.flash);
+    const ram = Number(bsp.memory?.ram);
+    if (!Number.isFinite(flash) || flash <= 0) {
+        errors.push('memory.flash 必须是正数');
+    }
+    if (!Number.isFinite(ram) || ram <= 0) {
+        errors.push('memory.ram 必须是正数');
+    }
+    if (!bsp.openocd?.target) {
+        errors.push('缺少 openocd.target');
+    }
+    if (bsp.svd) {
+        const svdFromRoot = path.resolve(root, bsp.svd);
+        const svdFromBsp = path.resolve(directory, bsp.svd);
+        if (!fs.existsSync(svdFromRoot) && !fs.existsSync(svdFromBsp)) {
+            errors.push(`svd 文件不存在: ${bsp.svd}`);
+        }
+    }
+    const cmakeName = bsp.cmake || 'bsp.cmake';
+    const cmakePath = path.join(directory, cmakeName);
+    if (!fs.existsSync(cmakePath)) {
+        errors.push(`缺少 ${cmakeName}`);
+    } else {
+        const cmakeText = fs.readFileSync(cmakePath, 'utf8');
+        for (const variable of REQUIRED_CMAKE_VARIABLES) {
+            if (!new RegExp(`\\b${variable}\\b`).test(cmakeText)) {
+                errors.push(`${cmakeName} 缺少 ${variable}`);
+            }
+        }
+    }
+    const target = errors.length === 0 ? {
+        device: String(bsp.id),
+        bspId: String(bsp.id),
+        openocdTarget: bsp.openocd?.target,
+        flash,
+        ram,
+        svdFile: bsp.svd,
+        core: bsp.core,
+        library: bsp.library
+    } : undefined;
+    return { id: directoryName, directory, target, errors };
+}
+
+function inspectBspTargets(root) {
     const bspRoot = path.join(root, 'BSP');
     let entries;
     try {
         entries = fs.readdirSync(bspRoot, { withFileTypes: true });
     } catch {
-        return [];
+        return { exists: false, targets: [], invalid: [] };
     }
     const targets = [];
+    const invalid = [];
     for (const entry of entries) {
         if (!entry.isDirectory()) {
             continue;
         }
-        const descriptor = path.join(bspRoot, entry.name, 'bsp.json');
-        try {
-            const bsp = JSON.parse(fs.readFileSync(descriptor, 'utf8'));
-            if (!bsp || !bsp.id) {
-                continue;
-            }
-            targets.push({
-                device: String(bsp.id),
-                bspId: String(bsp.id),
-                openocdTarget: bsp.openocd?.target,
-                flash: Number(bsp.memory?.flash || 0) || undefined,
-                ram: Number(bsp.memory?.ram || 0) || undefined,
-                svdFile: bsp.svd,
-                core: bsp.core,
-                library: bsp.library
-            });
-        } catch {
+        const result = validateBsp(root, entry.name);
+        if (result.target) {
+            targets.push(result.target);
+        } else {
+            invalid.push(result);
         }
     }
-    return targets;
+    return { exists: true, targets, invalid };
 }
 
-function mergeTargets(builtIn, projectTargets) {
-    const seen = new Set();
-    const merged = [];
-    for (const target of [...projectTargets, ...builtIn]) {
-        const key = String(target.device || '').toUpperCase();
-        if (key && !seen.has(key)) {
-            seen.add(key);
-            merged.push(target);
-        }
-    }
-    return merged;
+function loadBspTargets(root) {
+    return inspectBspTargets(root).targets;
 }
 
-module.exports = { loadBspTargets, mergeTargets };
+module.exports = { hasBspDirectory, validateBsp, inspectBspTargets, loadBspTargets };

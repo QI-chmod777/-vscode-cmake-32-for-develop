@@ -1,7 +1,7 @@
 # STM32 VS Code 工作流概览
 
 适用仓库：`vscode-cmake-32-for-develop`  
-扩展版本：`local.stm32-workflow@0.8.0`
+扩展版本：`local.stm32-workflow@0.8.1`
 参考工程：`templates/stm32f103_can`（STM32F103VET6）  
 最后验证：2026-12-12
 
@@ -30,7 +30,7 @@ VS Code + CMake + Ninja + arm-none-eabi-gcc + OpenOCD
 
 ### 状态栏与命令
 
-扩展 v0.8.0 注册 19 个命令，状态栏提供：
+扩展 v0.8.1 注册 19 个命令，状态栏提供：
 
 ```text
 Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 Env]
@@ -44,9 +44,9 @@ Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 
 | Debug | 状态栏 / 命令面板 | 实现未通过硬件验证 | 检查 ELF 是否过期，必要时先 Build；本板 halt 仍失败 |
 | Select Port | 状态栏 / 命令面板 | 已实现 | 串口、波特率、行尾、时间戳、监视器 |
 | Project | 状态栏（多工程时） | 已实现 | 单根工作区递归发现 `stm32.project.json`，默认深度 4；也支持多根工作区 |
-| Target / Probe | 状态栏 `$(chip)` | 已实现 | 从项目 `BSP/*/bsp.json` 读取目标；选择后同时写 `device`/`bsp`/`memory`/`svd`，CMake 按 `BSP_ID` 切换 |
-| Size | 状态栏 `$(dashboard)` / 命令面板 | 已实现 | `arm-none-eabi-size` 计算 Flash/RAM 百分比；支持外部构建目录 |
-| STM32 Env | 缺工具时状态栏 | 已实现 | 检查 CMake、Ninja、GCC、GDB、size、OpenOCD、脚本 |
+| Target / Probe | 状态栏 `$(chip)` | 已实现 | 从项目 `BSP/*/bsp.json` 读取并校验目标；选择后同时写 `device`/`bsp`/`memory`/`svd`，CMake 按 `BSP_ID` 切换 |
+| Size | 状态栏 `$(dashboard)` / 命令面板 | 已实现 | `arm-none-eabi-size -A` 按已分配 section 计算 Flash/RAM，避免 `-B` 的 data/bss 歧义；支持外部构建目录 |
+| STM32 Env | 缺工具时状态栏 | 已实现 | 检查路径并执行 `--version`，区分缺失和无效工具 |
 
 ### 串口
 
@@ -77,18 +77,20 @@ Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 
 
 ### Target / Probe / Size
 
-- 目标来源：项目 `BSP/*/bsp.json`；没有 BSP 目录时回退到内置 STM32F103VE / STM32F103C8 / STM32F407VE / STM32F407VG 描述
+- 目标来源：项目 `BSP/*/bsp.json`；`BSP/` 存在时只允许通过校验的 BSP，缺少 `bsp.cmake`、内存/OpenOCD 字段或 SVD 的 BSP 会被拒绝；没有 BSP 目录时只保留当前工程的内置 legacy 目标
 - 探针：CMSIS-DAP、ST-Link、J-Link
-- Size：`Flash = text + data`，`RAM = data + bss`
+- Size：按 ELF 已分配 section 计算，`Flash = text + data`，`RAM = data + bss`
 - 有 BSP 时，`selectTarget()` 会更新 `device`、`bsp`、`memory`、`svdFile`；CMake 通过 `-DBSP_ID=<bsp>` 使用对应 `bsp.cmake`
-- 未知芯片或缺少 BSP 的芯片会被 Build/Flash/Debug 明确阻止，不再静默使用 F1 配置
+- 未知芯片、BSP 校验失败或 `device`/`bsp` 不一致会被 Build/Flash/Debug 明确阻止，不再静默使用 F1 配置
 
 ### 工具链与构建目录
 
 - 工具链解析优先级：项目 `toolsRoot` → `STM32_TOOLS_ROOT` → VS Code `stm32Workflow.toolsRoot` → 自动检测
 - 所有 Build/Flash/Serial/Size/Debug 共用同一个工具链对象
-- 构建目录 `local` / `external` / `auto`；`auto` 在工程路径超过 120 字符时使用 `externalBuildRoot/<hash>/<preset>`
+- 构建目录 `local` / `external` / `auto`；`auto` 在工程路径超过 120 字符时使用 `externalBuildRoot/<hash>/<preset>`，留空时默认 `%LOCALAPPDATA%\STM32Build`
+- 构建目录包含 BSP id，F103VE/F103C8 或同一工程切换 BSP 时不会复用旧 CMake 缓存和 ELF
 - 外部构建目录由扩展和 PowerShell 脚本使用同一 SHA-1 短哈希，避免 Build/Flash/Debug/Size 找不到同一个 ELF
+- 快捷键：`Ctrl+Alt+B` Build、`Ctrl+Alt+F` Flash、`Ctrl+Alt+K` Clean、`Ctrl+Alt+D` Debug、`Ctrl+Alt+S` Serial（仅在识别到工程时生效）
 
 ### 工程工具
 

@@ -23,7 +23,6 @@ function discoverProjectRoots(root, options = {}) {
         }
         if (entries.some((entry) => entry.isFile() && entry.name === 'stm32.project.json')) {
             roots.push(directory);
-            return;
         }
         for (const entry of entries) {
             if (entry.isDirectory() && !skip.has(entry.name)) {

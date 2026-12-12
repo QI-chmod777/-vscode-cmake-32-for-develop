@@ -5,7 +5,7 @@
       "name": "debug",
       "displayName": "Debug (BSP)",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/debug",
+      "binaryDir": "${sourceDir}/build/STM32F103VE/debug",
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
@@ -16,7 +16,7 @@
       "name": "release",
       "displayName": "Release (BSP)",
       "inherits": "debug",
-      "binaryDir": "${sourceDir}/build/release",
+      "binaryDir": "${sourceDir}/build/STM32F103VE/release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }

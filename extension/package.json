@@ -2,7 +2,7 @@
   "name": "stm32-workflow",
   "displayName": "STM32 Workflow",
   "description": "STM32 CMake workflow: build, flash, debug, serial monitor, target/probe selection, size report and project tools.",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -21,8 +21,7 @@
         "command": "stm32Workflow.build",
         "title": "STM32: 编译 (Build)",
         "icon": "$(tools)"
-      },
-      {
+      },      {
         "command": "stm32Workflow.flash",
         "title": "STM32: 烧录 (Flash)",
         "icon": "$(zap)"
@@ -97,6 +96,33 @@
       {
         "command": "stm32Workflow.importKeil",
         "title": "STM32: 导入 Keil 工程信息"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "stm32Workflow.build",
+        "key": "ctrl+alt+b",
+        "when": "stm32Workflow.hasProject"
+      },
+      {
+        "command": "stm32Workflow.flash",
+        "key": "ctrl+alt+f",
+        "when": "stm32Workflow.hasProject"
+      },
+      {
+        "command": "stm32Workflow.clean",
+        "key": "ctrl+alt+k",
+        "when": "stm32Workflow.hasProject"
+      },
+      {
+        "command": "stm32Workflow.debug",
+        "key": "ctrl+alt+d",
+        "when": "stm32Workflow.hasProject"
+      },
+      {
+        "command": "stm32Workflow.serial",
+        "key": "ctrl+alt+s",
+        "when": "stm32Workflow.hasProject"
       }
     ],
     "configuration": {
