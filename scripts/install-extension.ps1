@@ -1,6 +1,6 @@
 param(
     [string]$Profile = 'develop32',
-    [string]$VsixPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'packages\stm32-workflow-0.8.4.vsix'),
+    [string]$VsixPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'packages\stm32-workflow-0.8.5.vsix'),
     [string]$ToolsRoot = $(if ($env:STM32_TOOLS_ROOT) { $env:STM32_TOOLS_ROOT } else { 'D:\vs code\tools' })
 )
 

@@ -730,13 +730,13 @@ function updateProjectItem() {
         return;
     }
     const folders = getProjectFolders();
-    if (folders.length <= 1) {
+    if (folders.length === 0) {
         projectItem.hide();
         return;
     }
     const root = getProjectRoot();
     projectItem.text = `$(folder) ${root ? path.basename(root) : 'Select Project'}`;
-    projectItem.tooltip = '切换当前 STM32 工程';
+    projectItem.tooltip = folders.length > 1 ? '切换当前 STM32 工程' : `当前 STM32 工程: ${root || '未选择'}`;
     projectItem.show();
 }
 
