@@ -1099,7 +1099,7 @@ function createItem(text, tooltip, command, priority) {
 
 function activate(context) {
     extensionContext = context;
-    selectedProjectRoot = context.workspaceState.get('stm32.selectedProjectRoot');
+    selectedProjectRoot = undefined;
     outputChannel = vscode.window.createOutputChannel('STM32 Workflow');
     context.subscriptions.push(outputChannel);
 
