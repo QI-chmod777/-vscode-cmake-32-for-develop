@@ -10,7 +10,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_MAKE_PROGRAM": "D:/vs code/tools/ninja/ninja.exe"
+        "CMAKE_MAKE_PROGRAM": "$env{STM32_TOOLS_ROOT}/ninja/ninja.exe"
       }
     },
     {

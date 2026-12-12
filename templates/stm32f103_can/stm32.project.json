@@ -14,7 +14,8 @@
         "baudRate": 115200,
         "lineEnding": "\n",
         "timestamp": false,
-        "autoReconnect": true
+        "autoReconnect": true,
+        "maxReconnectAttempts": 5
     },
     "flash": {
         "probe": "cmsis-dap",

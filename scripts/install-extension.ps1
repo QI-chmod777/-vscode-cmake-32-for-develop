@@ -1,6 +1,7 @@
 param(
     [string]$Profile = 'develop32',
-    [string]$VsixPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'packages\stm32-workflow-0.5.0.vsix')
+    [string]$VsixPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'packages\stm32-workflow-0.5.0.vsix'),
+    [string]$ToolsRoot = $(if ($env:STM32_TOOLS_ROOT) { $env:STM32_TOOLS_ROOT } else { 'D:\vs code\tools' })
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,5 +30,13 @@ Write-Host "Installing $VsixPath into profile $Profile"
 & $code.Source --profile $Profile --install-extension $VsixPath --force
 if ($LASTEXITCODE -ne 0) {
     throw "Extension installation failed ($LASTEXITCODE)"
+}
+$workflowSource = Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts\stm32-workflow.ps1'
+$workflowTargetDir = Join-Path $ToolsRoot 'stm32-workflow'
+$workflowTarget = Join-Path $workflowTargetDir 'stm32-workflow.ps1'
+if (Test-Path -LiteralPath $workflowSource) {
+    New-Item -ItemType Directory -Force $workflowTargetDir | Out-Null
+    Copy-Item -LiteralPath $workflowSource -Destination $workflowTarget -Force
+    Write-Host "Workflow script installed: $workflowTarget"
 }
 Write-Host 'STM32 Workflow installed.'

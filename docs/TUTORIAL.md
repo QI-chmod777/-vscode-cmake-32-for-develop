@@ -88,7 +88,7 @@ Profile 的存储位置类似：
   "cmake.configureOnOpen": false,
   "cmake.cmakePath": "D:/vs code/tools/cmake/bin/cmake.exe",
   "cmake.generator": "Ninja",
-  "cmake.buildDirectory": "${workspaceFolder}/build/${presetName}",
+  "cmake.buildDirectory": "${workspaceFolder}/build/${buildType}",
   "C_Cpp.default.compilerPath": "D:/vs code/tools/gcc-arm-none-eabi/bin/arm-none-eabi-gcc.exe"
 }
 ```
@@ -256,7 +256,7 @@ Doc/STM32F103xx.svd
 "svdFile": "${workspaceFolder}/Doc/STM32F103xx.svd"
 ```
 
-调试后打开 `XPERIPHERALS` 视图即可查看外设寄存器。安装的 `mcu-debug.peripheral-viewer` 扩展负责显示。
+调试后打开 `XPERIPHERALS` 视图即可查看外设寄存器。安装的 `mcu-debug.peripheral-viewer` 扩展负责显示。当前硬件验证中 DAPLink halt 失败，实际 SVD 界面尚未验证。
 
 ### 3.4.2 RTT / SWO
 

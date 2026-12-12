@@ -5,8 +5,9 @@ const vscode = require('vscode');
 
 const SCRIPT = process.env.STM32_WORKFLOW_SCRIPT || 'D:\\vs code\\tools\\stm32-workflow\\stm32-workflow.ps1';
 const DEFAULT_BAUD = 115200;
-const SOURCE_EXTENSIONS = /\.(c|h|cpp|hpp|s|S)$/;
+const SOURCE_EXTENSIONS = /\.(c|h|cpp|hpp|s|S|ld|cmake)$/;
 const SOURCE_FILES = new Set(['CMakeLists.txt', 'CMakePresets.json']);
+const warnedConfigRoots = new Set();
 const TARGETS = [
     { device: 'STM32F103VE', openocdTarget: 'target/stm32f1x.cfg', flash: 524288, ram: 65536, svdFile: 'Doc/STM32F103xx.svd' },
     { device: 'STM32F103C8', openocdTarget: 'target/stm32f1x.cfg', flash: 65536, ram: 20480, svdFile: 'Doc/STM32F103xx.svd' },
@@ -26,42 +27,77 @@ let selectedProjectRoot;
 let extensionContext;
 const items = [];
 
+function isProjectRoot(root) {
+    return fs.existsSync(path.join(root, 'stm32.project.json'));
+}
+
 function getProjectFolders() {
-    return (vscode.workspace.workspaceFolders || []).filter((folder) => {
-        const root = folder.uri.fsPath;
-        return fs.existsSync(path.join(root, 'stm32.project.json')) ||
-            fs.existsSync(path.join(root, 'CMakeLists.txt'));
-    });
+    return (vscode.workspace.workspaceFolders || []).filter((folder) => isProjectRoot(folder.uri.fsPath));
 }
 
 function getProjectRoot() {
-    if (selectedProjectRoot && fs.existsSync(selectedProjectRoot)) {
+    const folders = getProjectFolders();
+    if (selectedProjectRoot && folders.some((folder) => path.resolve(folder.uri.fsPath) === path.resolve(selectedProjectRoot))) {
         return selectedProjectRoot;
+    }
+    if (selectedProjectRoot) {
+        selectedProjectRoot = undefined;
+        if (extensionContext) {
+            extensionContext.workspaceState.update('stm32.selectedProjectRoot', undefined);
+        }
     }
 
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor) {
         const activeFolder = vscode.workspace.getWorkspaceFolder(activeEditor.document.uri);
-        if (activeFolder) {
+        if (activeFolder && isProjectRoot(activeFolder.uri.fsPath)) {
             return activeFolder.uri.fsPath;
         }
     }
-
-    const folders = getProjectFolders();
     return folders[0] ? folders[0].uri.fsPath : undefined;
 }
 
+function inferProjectName(root) {
+    const cmakeLists = path.join(root, 'CMakeLists.txt');
+    if (fs.existsSync(cmakeLists)) {
+        const match = fs.readFileSync(cmakeLists, 'utf8').match(/project\s*\(\s*([^\s)]+)/i);
+        if (match) {
+            return match[1];
+        }
+    }
+    return path.basename(root);
+}
+
 function getProjectConfig(root) {
+    const fallback = { buildPreset: 'debug', name: inferProjectName(root) };
     const configPath = path.join(root, 'stm32.project.json');
     if (!fs.existsSync(configPath)) {
-        return { buildPreset: 'debug', name: path.basename(root) };
+        return fallback;
     }
-    return JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    try {
+        let text = fs.readFileSync(configPath, 'utf8');
+        if (text.charCodeAt(0) === 0xFEFF) {
+            text = text.slice(1);
+        }
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('stm32.project.json must contain a JSON object');
+        }
+        return { ...fallback, ...parsed };
+    } catch (error) {
+        if (!warnedConfigRoots.has(root)) {
+            warnedConfigRoots.add(root);
+            showError(`stm32.project.json 解析失败: ${error.message}`);
+        }
+        return fallback;
+    }
 }
 
 function saveProjectConfig(root, config) {
     const configPath = path.join(root, 'stm32.project.json');
-    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
+    const tempPath = `${configPath}.tmp`;
+    fs.writeFileSync(tempPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
+    fs.renameSync(tempPath, configPath);
 }
 
 function getToolsRoot() {
@@ -90,7 +126,8 @@ function runAction(action) {
         shellPath: process.platform === 'win32' ? 'powershell.exe' : undefined
     });
     terminal.show();
-    const command = `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${SCRIPT}" -Action ${action} -ProjectRoot "${root}"`;
+    const toolsRoot = getToolsRoot().replace(/'/g, "''");
+    const command = `$env:STM32_TOOLS_ROOT = '${toolsRoot}'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${SCRIPT}" -Action ${action} -ProjectRoot "${root}"`;
     terminal.sendText(command, true);
 }
 
@@ -100,7 +137,8 @@ function execWorkflow(root, action) {
         const child = execFile('powershell.exe', args, {
             cwd: root,
             windowsHide: true,
-            maxBuffer: 10 * 1024 * 1024
+            maxBuffer: 10 * 1024 * 1024,
+            env: { ...process.env, STM32_TOOLS_ROOT: getToolsRoot() }
         });
         if (outputChannel) {
             child.stdout.on('data', (chunk) => outputChannel.append(chunk.toString()));
@@ -119,6 +157,7 @@ function execWorkflow(root, action) {
 
 function listSerialPorts() {
     const script = [
+        '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
         '$ports = [System.IO.Ports.SerialPort]::GetPortNames()',
         '$result = @()',
         'foreach ($port in $ports) {',
@@ -194,26 +233,34 @@ async function selectSerialPort() {
 
     const config = getProjectConfig(root);
     const current = config.serial?.port;
-    const ports = await listSerialPorts();
+    let ports;
+    try {
+        ports = await listSerialPorts();
+    } catch (error) {
+        showError(`无法枚举串口: ${error.message}`);
+        return;
+    }
     ports.sort((left, right) => {
         const leftTag = getPortTag(left) === 'CH340' ? 0 : getPortTag(left) === 'DAPLink' ? 1 : 2;
         const rightTag = getPortTag(right) === 'CH340' ? 0 : getPortTag(right) === 'DAPLink' ? 1 : 2;
         return leftTag - rightTag;
     });
+    if (ports.length === 0) {
+        vscode.window.showWarningMessage('未检测到串口设备');
+        return;
+    }
+
     const choices = ports.map((entry) => {
         const tag = getPortTag(entry);
         return {
             label: entry.port,
-            description: [tag, entry.description, entry.manufacturer].filter(Boolean).join(' · '),
+            description: [tag || '虚拟/未知', entry.description, entry.manufacturer].filter(Boolean).join(' · '),
             detail: [entry.vid && `VID ${entry.vid}`, entry.pid && `PID ${entry.pid}`].filter(Boolean).join(' '),
             picked: entry.port === current
         };
     });
 
     choices.push({ label: '$(refresh) 重新扫描', description: '刷新串口列表' });
-    if (choices.length === 1) {
-        vscode.window.showWarningMessage('未检测到串口设备');
-    }
 
     const picked = await vscode.window.showQuickPick(choices, {
         placeHolder: '选择 STM32 串口',
@@ -316,7 +363,8 @@ function openSerialMonitor() {
         shellPath: process.platform === 'win32' ? 'powershell.exe' : undefined
     });
     serialTerminal.show();
-    const command = `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${SCRIPT}" -Action serial -ProjectRoot "${root}"`;
+    const toolsRoot = getToolsRoot().replace(/'/g, "''");
+    const command = `$env:STM32_TOOLS_ROOT = '${toolsRoot}'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${SCRIPT}" -Action serial -ProjectRoot "${root}"`;
     serialTerminal.sendText(command, true);
 }
 
@@ -366,7 +414,10 @@ function getToolChecks() {
         { name: 'CMake', path: path.join(toolsRoot, 'cmake', 'bin', 'cmake.exe') },
         { name: 'Ninja', path: path.join(toolsRoot, 'ninja', 'ninja.exe') },
         { name: 'ARM GCC', path: path.join(toolsRoot, 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-gcc.exe') },
+        { name: 'ARM GDB', path: path.join(toolsRoot, 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-gdb.exe') },
+        { name: 'ARM size', path: path.join(toolsRoot, 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-size.exe') },
         { name: 'OpenOCD', path: path.join(toolsRoot, 'openocd', 'bin', 'openocd.exe') },
+        { name: 'OpenOCD scripts', path: path.join(toolsRoot, 'openocd', 'openocd', 'scripts') },
         { name: 'Workflow script', path: SCRIPT }
     ];
 }
@@ -401,7 +452,11 @@ function checkEnvironment() {
 }
 
 function getTargetPreset(config) {
-    return TARGETS.find((target) => target.device === config.device);
+    const device = String(config.device || '').toUpperCase();
+    return TARGETS
+        .slice()
+        .sort((left, right) => right.device.length - left.device.length)
+        .find((target) => device === target.device.toUpperCase() || device.startsWith(target.device.toUpperCase()));
 }
 
 function getMemory(config) {
@@ -452,6 +507,9 @@ async function selectTarget() {
         }
         config.device = device;
         config.debugConfig = `DAPLink: ${device}`;
+        config.openocdTarget = device.match(/^STM32F4/i) ? 'target/stm32f4x.cfg' : 'target/stm32f1x.cfg';
+        config.memory = undefined;
+        config.svdFile = undefined;
     } else {
         config.device = picked.target.device;
         config.openocdTarget = picked.target.openocdTarget;
@@ -482,6 +540,7 @@ async function selectProbe() {
         return;
     }
     config.flash = { ...(config.flash || {}), probe: picked.value };
+    delete config.flash.interfaceConfig;
     saveProjectConfig(root, config);
     updateTargetItem();
     vscode.window.showInformationMessage(`烧录探针: ${picked.label}`);
@@ -680,17 +739,49 @@ async function newProject() {
     if (!name) {
         return;
     }
-    const destination = path.join(targetParent[0].fsPath, name);
+    if (/[<>:"/\\|?*\x00-\x1F]/.test(name) || name === '.' || name === '..' || /[. ]$/.test(name)) {
+        showError('工程名不能包含 Windows 非法字符，也不能以点或空格结尾');
+        return;
+    }
+    const parent = path.resolve(targetParent[0].fsPath);
+    const destination = path.resolve(parent, name);
+    if (!destination.startsWith(`${parent}${path.sep}`)) {
+        showError('目标路径必须位于所选父目录内');
+        return;
+    }
+    if (!fs.statSync(template).isDirectory()) {
+        showError(`模板不是目录: ${template}`);
+        return;
+    }
     if (fs.existsSync(destination)) {
         showError(`目标已存在: ${destination}`);
         return;
     }
-    fs.cpSync(template, destination, { recursive: true });
-    const configPath = path.join(destination, 'stm32.project.json');
-    if (fs.existsSync(configPath)) {
-        const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-        config.name = name;
-        fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
+    const targetName = name.replace(/[^A-Za-z0-9_]/g, '_') || 'stm32_project';
+    try {
+        fs.cpSync(template, destination, { recursive: true });
+        const cmakePath = path.join(destination, 'CMakeLists.txt');
+        if (fs.existsSync(cmakePath)) {
+            const cmake = fs.readFileSync(cmakePath, 'utf8').replace(/project\s*\(\s*[^\s)]+/i, `project(${targetName}`);
+            fs.writeFileSync(cmakePath, cmake, 'utf8');
+        }
+        const launchPath = path.join(destination, '.vscode', 'launch.json');
+        if (fs.existsSync(launchPath)) {
+            const launch = fs.readFileSync(launchPath, 'utf8').replaceAll('stm32f103_can.elf', `${targetName}.elf`);
+            fs.writeFileSync(launchPath, launch, 'utf8');
+        }
+        const configPath = path.join(destination, 'stm32.project.json');
+        if (fs.existsSync(configPath)) {
+            const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+            config.name = targetName;
+            fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
+        }
+    } catch (error) {
+        if (fs.existsSync(destination)) {
+            fs.rmSync(destination, { recursive: true, force: true });
+        }
+        showError(`创建工程失败: ${error.message}`);
+        return;
     }
     vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(destination), { forceNewWindow: true });
 }
@@ -706,15 +797,30 @@ async function importKeil() {
         return;
     }
     const uvprojx = picked[0].fsPath;
-    const xml = fs.readFileSync(uvprojx, 'utf8');
+    const rawXml = fs.readFileSync(uvprojx);
+    let xml = rawXml.toString('utf8');
+    if (xml.includes('\uFFFD')) {
+        try {
+            xml = new TextDecoder('gb18030').decode(rawXml);
+        } catch {
+        }
+    }
     const readTag = (tag) => {
         const match = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'i'));
         return match ? match[1].trim() : '';
     };
-    const device = readTag('Device') || 'STM32F103VE';
-    const targetName = readTag('TargetName') || path.basename(path.dirname(uvprojx));
+    const readLastNonEmptyTag = (tag) => {
+        const matches = [...xml.matchAll(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'gi'))];
+        return matches.map((match) => match[1].trim()).filter(Boolean).pop() || '';
+    };
+    const device = readTag('Device');
+    const targetName = readTag('TargetName');
+    if (!device || !targetName || !/<Project[\s>]/i.test(xml)) {
+        showError('不是有效的 Keil .uvprojx：缺少 Project/Device/TargetName');
+        return;
+    }
     const defines = readTag('Define');
-    const includes = readTag('IncludePath');
+    const includes = readLastNonEmptyTag('IncludePath');
     const filePaths = [...xml.matchAll(/<FilePath[^>]*>([\s\S]*?)<\/FilePath>/gi)].map((match) => match[1].trim());
     const parent = await vscode.window.showOpenDialog({
         canSelectFolders: true,
@@ -725,7 +831,8 @@ async function importKeil() {
         return;
     }
     const root = parent[0].fsPath;
-    const preset = TARGETS.find((target) => target.device === device);
+    const normalizedDevice = device.replace(/x$/i, '');
+    const preset = TARGETS.find((target) => target.device.toUpperCase() === normalizedDevice.toUpperCase());
     const configPath = path.join(root, 'stm32.project.json');
     const config = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
     config.name = targetName;
@@ -735,6 +842,9 @@ async function importKeil() {
     config.debugConfig = `DAPLink: ${device}`;
     if (preset) {
         config.memory = { flash: preset.flash, ram: preset.ram };
+        if (preset.svdFile) {
+            config.svdFile = preset.svdFile;
+        }
     }
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
     fs.mkdirSync(path.join(root, '.vscode'), { recursive: true });
@@ -814,7 +924,12 @@ async function debugProject() {
             return;
         }
     }
-    await vscode.commands.executeCommand('workbench.action.debug.start');
+    const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
+    if (config.debugConfig && folder) {
+        await vscode.debug.startDebugging(folder, config.debugConfig);
+    } else {
+        await vscode.commands.executeCommand('workbench.action.debug.start');
+    }
 }
 
 function updateVisibility() {

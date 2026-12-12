@@ -3,7 +3,11 @@ set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
 set(TOOLCHAIN_PREFIX arm-none-eabi-)
-set(TOOLCHAIN_ROOT "D:/vs code/tools/gcc-arm-none-eabi/bin")
+if(DEFINED ENV{STM32_TOOLS_ROOT} AND NOT "$ENV{STM32_TOOLS_ROOT}" STREQUAL "")
+  set(TOOLCHAIN_ROOT "$ENV{STM32_TOOLS_ROOT}/gcc-arm-none-eabi/bin")
+else()
+  set(TOOLCHAIN_ROOT "D:/vs code/tools/gcc-arm-none-eabi/bin")
+endif()
 
 set(CMAKE_C_COMPILER   "${TOOLCHAIN_ROOT}/${TOOLCHAIN_PREFIX}gcc.exe")
 set(CMAKE_ASM_COMPILER "${TOOLCHAIN_ROOT}/${TOOLCHAIN_PREFIX}gcc.exe")

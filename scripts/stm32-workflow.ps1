@@ -8,8 +8,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+$OutputEncoding = [Console]::OutputEncoding
 
 $toolsRoot = if ($env:STM32_TOOLS_ROOT) { $env:STM32_TOOLS_ROOT } else { 'D:\vs code\tools' }
+$env:STM32_TOOLS_ROOT = $toolsRoot
 $cmake = Join-Path $toolsRoot 'cmake\bin\cmake.exe'
 $openocd = Join-Path $toolsRoot 'openocd\bin\openocd.exe'
 $openocdScripts = Join-Path $toolsRoot 'openocd\openocd\scripts'
@@ -21,15 +24,39 @@ $config = [ordered]@{
 }
 
 $configPath = Join-Path $ProjectRoot 'stm32.project.json'
+$loaded = $null
 if (Test-Path -LiteralPath $configPath) {
-    $loaded = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+    $loaded = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($property in $loaded.PSObject.Properties) {
         $config[$property.Name] = $property.Value
     }
 }
 
+if ($loaded -and -not ($loaded.PSObject.Properties.Name -contains 'name')) {
+    $cmakeLists = Join-Path $ProjectRoot 'CMakeLists.txt'
+    if (Test-Path -LiteralPath $cmakeLists) {
+        $cmakeText = Get-Content -LiteralPath $cmakeLists -Raw -Encoding UTF8
+        if ($cmakeText -match 'project\s*\(\s*([^\s\)]+)') {
+            $config.name = $matches[1]
+        }
+    }
+    if (-not $config.name) {
+        throw 'stm32.project.json is missing name and CMakeLists.txt has no project() target'
+    }
+}
+
+if (-not $config.openocdTarget -or $config.openocdTarget -eq '') {
+    $config.openocdTarget = if ($config.device -match '^STM32F4') { 'target/stm32f4x.cfg' } else { 'target/stm32f1x.cfg' }
+}
+if ($config.device -match '^STM32F4' -and $config.openocdTarget -match 'stm32f1x') {
+    throw "OpenOCD target $($config.openocdTarget) does not match device $($config.device)"
+}
+
 $buildDir = Join-Path $ProjectRoot ("build/" + $config.buildPreset)
 $elf = Join-Path $buildDir ($config.name + '.elf')
+if ($ProjectRoot.Length -gt 160 -or $buildDir.Length -gt 200) {
+    throw "Project path is too long for CMake/Ninja: $ProjectRoot (build: $buildDir). Move the project to a shorter path."
+}
 
 function Assert-Tool([string]$Path, [string]$Name) {
     if (-not (Test-Path -LiteralPath $Path)) {
@@ -37,8 +64,20 @@ function Assert-Tool([string]$Path, [string]$Name) {
     }
 }
 
+function ConvertTo-BoolConfig($Value, [bool]$Default) {
+    if ($null -eq $Value) { return $Default }
+    if ($Value -is [bool]) { return $Value }
+    $text = ([string]$Value).Trim().ToLowerInvariant()
+    if ($text -eq 'true') { return $true }
+    if ($text -eq 'false') { return $false }
+    throw "Expected boolean configuration value, got: $Value"
+}
+
 function Invoke-Build {
     Assert-Tool $cmake 'CMake'
+    Assert-Tool (Join-Path $toolsRoot 'ninja\ninja.exe') 'Ninja'
+    Assert-Tool (Join-Path $toolsRoot 'gcc-arm-none-eabi\bin\arm-none-eabi-gcc.exe') 'ARM GCC'
+    Assert-Tool (Join-Path $toolsRoot 'gcc-arm-none-eabi\bin\arm-none-eabi-size.exe') 'ARM size'
     Push-Location $ProjectRoot
     try {
         Write-Host "==> cmake --preset $($config.buildPreset)"
@@ -64,6 +103,8 @@ function Invoke-Serial {
     $lineEnding = if ($null -ne $config.serial.lineEnding) { [string]$config.serial.lineEnding } else { "`n" }
     $timestamp = [bool]$config.serial.timestamp
     $autoReconnect = if ($null -ne $config.serial.autoReconnect) { [bool]$config.serial.autoReconnect } else { $true }
+    $maxReconnectAttempts = if ($config.serial.maxReconnectAttempts) { [int]$config.serial.maxReconnectAttempts } else { 5 }
+    $reconnectAttempts = 0
     $logFile = if ($config.serial.logFile) {
         $candidate = [string]$config.serial.logFile
         if ([System.IO.Path]::IsPathRooted($candidate)) { $candidate } else { Join-Path $ProjectRoot $candidate }
@@ -90,8 +131,10 @@ function Invoke-Serial {
             [System.IO.Ports.StopBits]::One
         )
         $serial.ReadTimeout = 200
+        $serial.Encoding = New-Object System.Text.UTF8Encoding($false)
         try {
             $serial.Open()
+            $reconnectAttempts = 0
             while ($true) {
                 if ($canReadKeys) {
                     try {
@@ -143,7 +186,11 @@ function Invoke-Serial {
             if (-not $autoReconnect) {
                 throw
             }
-            Write-Host "`n==> serial disconnected; reconnecting in 1s"
+            $reconnectAttempts++
+            if ($reconnectAttempts -ge $maxReconnectAttempts) {
+                throw "serial reconnect failed after $maxReconnectAttempts attempts: $($_.Exception.Message)"
+            }
+            Write-Host "`n==> serial disconnected; reconnecting in 1s ($reconnectAttempts/$maxReconnectAttempts)"
             Start-Sleep -Seconds 1
         }
         finally {
@@ -175,9 +222,19 @@ function Invoke-Flash {
     if ($transport -notin @('swd', 'jtag')) {
         throw "Unsupported transport: $transport"
     }
-    $speed = if ($flashConfig -and $flashConfig.adapterSpeed) { [int]$flashConfig.adapterSpeed } else { 100 }
-    $verify = if ($flashConfig -and $flashConfig.PSObject.Properties.Name -contains 'verify') { [bool]$flashConfig.verify } else { $true }
-    $resetAfterFlash = if ($flashConfig -and $flashConfig.PSObject.Properties.Name -contains 'resetAfterFlash') { [bool]$flashConfig.resetAfterFlash } else { $true }
+    $speed = 100
+    if ($flashConfig -and $flashConfig.PSObject.Properties.Name -contains 'adapterSpeed') {
+        $speed = [int]$flashConfig.adapterSpeed
+        if ($speed -lt 1 -or $speed -gt 4000) {
+            throw "adapterSpeed must be between 1 and 4000 kHz, got: $speed"
+        }
+    }
+    $verify = if ($flashConfig -and $flashConfig.PSObject.Properties.Name -contains 'verify') {
+        ConvertTo-BoolConfig $flashConfig.verify $true
+    } else { $true }
+    $resetAfterFlash = if ($flashConfig -and $flashConfig.PSObject.Properties.Name -contains 'resetAfterFlash') {
+        ConvertTo-BoolConfig $flashConfig.resetAfterFlash $true
+    } else { $true }
     $resetConfig = 'srst_only srst_nogate connect_assert_srst'
     if ($flashConfig -and $flashConfig.PSObject.Properties.Name -contains 'resetConfig') {
         $resetConfig = [string]$flashConfig.resetConfig
@@ -192,8 +249,8 @@ function Invoke-Flash {
     $arguments = @(
         '-s', $openocdScripts,
         '-f', $interfaceConfig,
-        '-f', $config.openocdTarget,
         '-c', "transport select $transport",
+        '-f', $config.openocdTarget,
         '-c', "adapter speed $speed"
     )
     if ($resetConfig) {
