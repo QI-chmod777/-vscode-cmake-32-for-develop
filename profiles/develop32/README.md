@@ -4,7 +4,7 @@
 
 ## 文件
 
-- `settings.json`：Profile 设置（只保留可复用设置；工具链路径需要按本机修改）
+- `settings.json`：Profile 设置（工具链路径由 `stm32Workflow.toolsRoot`/环境变量/PATH 自动解析）
 - `extensions.json`：Profile 扩展状态快照（包含本机路径，不建议直接覆盖）
 - `extensions.txt`：已安装扩展及版本清单
 
@@ -14,7 +14,7 @@
 2. 名称：`develop32`
 3. 切换到该 Profile
 4. `Preferences: Open Profile Settings (JSON)`
-5. 复制 `settings.json` 内容，替换工具链路径
+5. 复制 `settings.json` 内容；工具链路径留空即可自动检测，非默认目录再设置 `stm32Workflow.toolsRoot`
 
 Profile 实际目录：
 

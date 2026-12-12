@@ -77,12 +77,13 @@ Profile 的关键设置：
 {
   "cmake.useCMakePresets": "always",
   "cmake.configureOnOpen": false,
-  "C_Cpp.default.compilerPath": "D:/vs code/tools/gcc-arm-none-eabi/bin/arm-none-eabi-gcc.exe",
-  "cmake.cmakePath": "D:/vs code/tools/cmake/bin/cmake.exe",
+  "stm32Workflow.toolsRoot": "",
   "cmake.generator": "Ninja",
   "cmake.buildDirectory": "${workspaceFolder}/build/${buildType}"
 }
 ```
+
+`stm32Workflow.toolsRoot` 留空时，扩展按 `STM32_TOOLS_ROOT` 或 `D:\vs code\tools` 自动检测；不再需要在 settings 里写死 CMake/GCC 绝对路径。
 
 ### 4. 打开模板工程
 

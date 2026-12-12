@@ -60,12 +60,16 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
 - `DAPLink: STM32F103VE (RTT)`：需要目标固件集成 SEGGER RTT
 - `DAPLink: STM32F103VE (SWO)`：需要目标固件开启 ITM/SWO
 
-按钮通过 `D:\vs code\tools\stm32-workflow\stm32-workflow.ps1` 执行，目标信息从项目根目录的 `stm32.project.json` 读取：
+按钮通过 VSIX 内置的 `scripts/stm32-workflow.ps1` 执行（找不到时回退到工具链目录），目标信息从项目根目录的 `stm32.project.json` 读取：
 
 ```json
 {
     "name": "stm32f103_can",
+    "bsp": "STM32F103VE",
+    "device": "STM32F103VE",
     "buildPreset": "debug",
+    "buildDirectoryMode": "auto",
+    "externalBuildRoot": "",
     "openocdTarget": "target/stm32f1x.cfg",
     "debugConfig": "DAPLink: STM32F103VE",
     "svdFile": "Doc/STM32F103xx.svd",

@@ -104,8 +104,8 @@
       "properties": {
         "stm32Workflow.toolsRoot": {
           "type": "string",
-          "default": "D:\\vs code\\tools",
-          "description": "STM32 portable toolchain root."
+          "default": "",
+          "description": "STM32 portable toolchain root. Empty means use STM32_TOOLS_ROOT or auto-detect."
         },
         "stm32Workflow.templatePath": {
           "type": "string",

@@ -78,7 +78,7 @@ Profile 的存储位置类似：
 
 1. 在 `develop32` Profile 下执行 `Preferences: Open Profile Settings (JSON)`
 2. 将 `profiles/develop32/settings.json` 的内容复制进去
-3. 把所有 `D:/vs code/tools` 替换成实际工具链路径
+3. 工具链不在默认目录时，设置 `stm32Workflow.toolsRoot` 或环境变量 `STM32_TOOLS_ROOT`
 
 关键设置：
 
@@ -86,10 +86,9 @@ Profile 的存储位置类似：
 {
   "cmake.useCMakePresets": "always",
   "cmake.configureOnOpen": false,
-  "cmake.cmakePath": "D:/vs code/tools/cmake/bin/cmake.exe",
+  "stm32Workflow.toolsRoot": "",
   "cmake.generator": "Ninja",
-  "cmake.buildDirectory": "${workspaceFolder}/build/${buildType}",
-  "C_Cpp.default.compilerPath": "D:/vs code/tools/gcc-arm-none-eabi/bin/arm-none-eabi-gcc.exe"
+  "cmake.buildDirectory": "${workspaceFolder}/build/${buildType}"
 }
 ```
 

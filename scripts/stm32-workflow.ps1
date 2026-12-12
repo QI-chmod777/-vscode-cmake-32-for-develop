@@ -11,7 +11,17 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $OutputEncoding = [Console]::OutputEncoding
 
-$toolsRoot = if ($env:STM32_TOOLS_ROOT) { $env:STM32_TOOLS_ROOT } else { 'D:\vs code\tools' }
+$toolsRoot = $env:STM32_TOOLS_ROOT
+if (-not $toolsRoot) {
+    $cmakeCommand = Get-Command cmake.exe -ErrorAction SilentlyContinue
+    if ($cmakeCommand) {
+        $candidate = Split-Path (Split-Path (Split-Path $cmakeCommand.Source -Parent) -Parent) -Parent
+        if (Test-Path -LiteralPath (Join-Path $candidate 'ninja\ninja.exe')) {
+            $toolsRoot = $candidate
+        }
+    }
+}
+if (-not $toolsRoot) { $toolsRoot = 'D:\vs code\tools' }
 $env:STM32_TOOLS_ROOT = $toolsRoot
 $cmake = Join-Path $toolsRoot 'cmake\bin\cmake.exe'
 $openocd = Join-Path $toolsRoot 'openocd\bin\openocd.exe'

@@ -1,8 +1,17 @@
 param(
-    [string]$ToolsRoot = $(if ($env:STM32_TOOLS_ROOT) { $env:STM32_TOOLS_ROOT } else { 'D:\vs code\tools' })
+    [string]$ToolsRoot = $env:STM32_TOOLS_ROOT
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $ToolsRoot) {
+    $cmakeCommand = Get-Command cmake.exe -ErrorAction SilentlyContinue
+    if ($cmakeCommand) {
+        $ToolsRoot = Split-Path (Split-Path (Split-Path $cmakeCommand.Source -Parent) -Parent) -Parent
+    }
+}
+if (-not $ToolsRoot) {
+    throw 'Toolchain not found; set STM32_TOOLS_ROOT or pass -ToolsRoot'
+}
 
 $checks = @(
     @{ Name = 'CMake'; Path = Join-Path $ToolsRoot 'cmake\bin\cmake.exe' },
