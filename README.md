@@ -84,7 +84,7 @@ Profile 的关键设置：
 }
 ```
 
-`stm32Workflow.toolsRoot` 留空时，扩展按 `STM32_TOOLS_ROOT` 或 `D:\vs code\tools` 自动检测；不再需要在 settings 里写死 CMake/GCC 绝对路径。
+`stm32Workflow.toolsRoot` 留空时，扩展按 `STM32_TOOLS_ROOT` 或 `D:\vs code\tools` 自动检测；CMake 任务和 Debug 不再写死路径。`C_Cpp.default.compilerPath` 需要指向 ARM GCC，否则 Windows PATH 中的 MinGW gcc 可能被 C/C++ 扩展误选。
 
 ### 4. 打开模板工程
 

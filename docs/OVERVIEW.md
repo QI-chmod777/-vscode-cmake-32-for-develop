@@ -86,6 +86,7 @@ Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 
 ### 工具链与构建目录
 
 - 工具链解析优先级：项目 `toolsRoot` → `STM32_TOOLS_ROOT` → VS Code `stm32Workflow.toolsRoot` → 自动检测
+- `C_Cpp.default.compilerPath` 固定指向 ARM GCC，避免 Windows PATH 中 MinGW `gcc.exe` 被 C/C++ 扩展误判为 x86 编译器
 - 所有 Build/Flash/Serial/Size/Debug 共用同一个工具链对象
 - 构建目录 `local` / `external` / `auto`；`auto` 在工程路径超过 120 字符时使用 `externalBuildRoot/<hash>/<preset>`，留空时默认 `%LOCALAPPDATA%\STM32Build`
 - 构建目录包含 BSP id，F103VE/F103C8 或同一工程切换 BSP 时不会复用旧 CMake 缓存和 ELF
