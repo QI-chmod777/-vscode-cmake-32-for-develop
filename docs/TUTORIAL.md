@@ -140,8 +140,11 @@ D:\Desktop\file\code\stm32\stm32f103_can
 ```json
 {
     "name": "stm32f103_can",
+    "bsp": "STM32F103VE",
     "device": "STM32F103VE",
     "buildPreset": "debug",
+    "buildDirectoryMode": "auto",
+    "externalBuildRoot": "",
     "openocdTarget": "target/stm32f1x.cfg",
     "debugConfig": "DAPLink: STM32F103VE",
     "serial": {
@@ -163,7 +166,9 @@ D:\Desktop\file\code\stm32\stm32f103_can
 ```
 
 - `name` 必须与 `CMakeLists.txt` 的 target 一致
+- `bsp` 对应 `BSP/<id>/`；有 BSP 目录时，Build/Flash 会使用该 BSP 的芯片参数
 - `buildPreset` 对应 `CMakePresets.json`
+- `buildDirectoryMode` 为 `local` / `external` / `auto`；`auto` 在工程路径超过 120 字符时使用 `externalBuildRoot/<hash>/<preset>`
 - `openocdTarget` 由芯片系列决定：F1 用 `target/stm32f1x.cfg`，F4 用 `target/stm32f4x.cfg`
 - `serial` 由状态栏选择串口时自动写入
 - `flash` 控制烧录探针、传输方式、速率、校验和复位；见 3.3
@@ -311,10 +316,12 @@ STM32: 检查工具链环境
 
 状态栏 `$(chip)` 项可以切换：
 
-- 目标芯片：STM32F103VE / STM32F103C8 / STM32F407VE / STM32F407VG
+- 目标芯片：当前工程 `BSP/*/bsp.json` 中列出的芯片；没有 BSP 目录时回退到内置 STM32F103VE / STM32F103C8 / STM32F407VE / STM32F407VG 描述
 - 烧录探针：CMSIS-DAP / ST-Link / J-Link
+- 目标选择会写入 `bsp`、`device`、`memory`、`svdFile`；CMake 通过 `-DBSP_ID` 使用对应 BSP
+- 未知芯片或缺少 BSP 的芯片会被阻止 Build/Flash/Debug
 
-有多个 `stm32.project.json` 工程时，状态栏会显示工程切换按钮。
+有多个 `stm32.project.json` 工程时，扩展会在单根工作区内递归查找（默认 4 层，跳过 `build`、`.git`、`node_modules`、`Output`、`Listing`），状态栏会显示工程切换按钮。
 
 ## 3.8 从模板新建工程
 
@@ -341,8 +348,8 @@ STM32: 导入 Keil 工程信息
 选择一个 `.uvprojx` 和目标目录后，会：
 
 - 读取 `Device`、`TargetName`、宏定义、Include 路径和源文件列表
-- 写入 `stm32.project.json`
-- 写入 `.vscode/keil-import.json` 作为后续 CMake 迁移的清单
+- 仅在匹配到 BSP 时写入 `stm32.project.json`
+- 写入 `.vscode/keil-import.json` 作为后续 CMake 迁移的清单；未匹配 BSP 时只生成清单并给出警告
 
 注意：导入不会自动生成完整的 CMakeLists；需要按工程的实际库结构和启动文件补齐。
 
@@ -363,7 +370,7 @@ clean   清理构建目录
 serial  打开串口监视器
 ```
 
-脚本从 `stm32.project.json` 读取 target、build preset 和 OpenOCD target。工具链根目录由 `STM32_TOOLS_ROOT` 控制，未设置时默认 `D:\vs code\tools`。
+脚本从 `stm32.project.json` 读取 target、build preset、BSP 和 OpenOCD target。工具链根目录解析顺序：项目 `toolsRoot` → `STM32_TOOLS_ROOT` → VS Code `stm32Workflow.toolsRoot` → 自动检测 `D:\vs code\tools` / `%USERPROFILE%\.stm32-tools` / `%LOCALAPPDATA%\STM32Tools`。
 
 ## 5. 本地扩展
 
@@ -389,7 +396,7 @@ $env:STM32_WORKFLOW_SCRIPT = 'D:\your-tools\stm32-workflow\stm32-workflow.ps1'
 
 ## 6. 其他芯片
 
-当前模板是 STM32F103 参数：
+当前模板内置 `BSP/STM32F103VE`：
 
 - `-mcpu=cortex-m3`
 - `-mfloat-abi=soft`
@@ -398,7 +405,7 @@ $env:STM32_WORKFLOW_SCRIPT = 'D:\your-tools\stm32-workflow\stm32-workflow.ps1'
 - `target/stm32f1x.cfg`
 - 512 KB Flash / 64 KB RAM
 
-F407 需要改为 `cortex-m4`、`STM32F40_41xxx`、`target/stm32f4x.cfg`、128 KB RAM 和对应的 GCC 启动文件/链接脚本。CW32/GD32 还需要厂商的启动文件、链接脚本和烧录算法；不要直接复用 F103 的链接脚本。
+新增 F407 或其他芯片时，复制 `BSP/STM32F103VE` 为 `BSP/<新型号>`，修改 `bsp.json` 和 `bsp.cmake` 中的 CPU、启动文件、链接脚本、宏、内存、OpenOCD 和 SVD，然后把 `stm32.project.json` 的 `bsp` 改为新目录名。CW32/GD32 还需要厂商的启动文件、链接脚本和烧录算法；不要直接复用 F103 的链接脚本。
 
 ## 7. 安全
 
