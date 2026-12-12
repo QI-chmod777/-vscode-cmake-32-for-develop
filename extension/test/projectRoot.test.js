@@ -46,7 +46,7 @@ test('active file outside a configured project does not fall back to another pro
 
         assert.equal(loadExtension(root, path.join(projectB, 'main.c')).getProjectRoot(), undefined);
         assert.equal(loadExtension(root, path.join(projectA, 'main.c')).getProjectRoot(), projectA);
-        assert.equal(loadExtension(root, undefined).getProjectRoot(), projectA);
+        assert.equal(loadExtension(root, undefined).getProjectRoot(), undefined);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }

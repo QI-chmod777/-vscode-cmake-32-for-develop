@@ -92,7 +92,7 @@ function getProjectRoot() {
             extensionContext.workspaceState.update('stm32.selectedProjectRoot', undefined);
         }
     }
-    return folders[0] ? folders[0].fsPath : undefined;
+    return undefined;
 }
 
 function inferProjectName(root) {
@@ -667,7 +667,7 @@ async function targetMenu() {
     const picked = await vscode.window.showQuickPick([
         { label: '$(chip) 选择目标', description: config.device || '未选择', action: 'target' },
         { label: '$(debug) 选择烧录探针', description: config.flash?.probe || 'cmsis-dap', action: 'probe' },
-        { label: '$(book) 打开 SVD 外设文件', description: config.svdFile || 'Doc/STM32F103xx.svd', action: 'svd' }
+        { label: '$(book) 打开 SVD 外设文件', description: config.svdFile || '未配置', action: 'svd' }
     ], { placeHolder: 'STM32 目标 / 探针' });
     if (!picked) {
         return;
@@ -688,7 +688,11 @@ function openSvd() {
         return;
     }
     const config = getProjectConfig(root);
-    const relative = config.svdFile || 'Doc/STM32F103xx.svd';
+    const relative = config.svdFile;
+    if (!relative) {
+        showError('当前工程未配置 SVD 文件');
+        return;
+    }
     const svd = path.isAbsolute(relative) ? relative : path.join(root, relative);
     if (!fs.existsSync(svd)) {
         showError(`SVD 文件不存在: ${svd}`);
@@ -730,13 +734,13 @@ function updateProjectItem() {
         return;
     }
     const folders = getProjectFolders();
-    if (folders.length === 0) {
+    const root = getProjectRoot();
+    if (!root) {
         projectItem.hide();
         return;
     }
-    const root = getProjectRoot();
-    projectItem.text = `$(folder) ${root ? path.basename(root) : 'Select Project'}`;
-    projectItem.tooltip = folders.length > 1 ? '切换当前 STM32 工程' : `当前 STM32 工程: ${root || '未选择'}`;
+    projectItem.text = `$(folder) ${path.basename(root)}`;
+    projectItem.tooltip = folders.length > 1 ? '切换当前 STM32 工程' : `当前 STM32 工程: ${root}`;
     projectItem.show();
 }
 
