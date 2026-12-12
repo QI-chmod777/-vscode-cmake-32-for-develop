@@ -1,8 +1,8 @@
 # STM32 VS Code 工作流概览
 
 适用仓库：`vscode-cmake-32-for-develop`  
-扩展版本：`local.stm32-workflow@0.8.1`
-参考工程：`templates/stm32f103_can`（STM32F103VET6）  
+扩展版本：`local.stm32-workflow@0.8.3`
+参考工程：`templates/stm32f103_can`（STM32F103VE / STM32F103C8）  
 最后验证：2026-12-12
 
 ## 项目介绍
@@ -24,13 +24,13 @@ VS Code + CMake + Ninja + arm-none-eabi-gcc + OpenOCD
 - 模板新建工程、Keil `.uvprojx` 信息导入
 - 中文安装、配置和排错教程
 
-当前定位是 **带 BSP 目录的 STM32F103 工作流模板**。F103VE 的编译参数、启动文件、链接脚本已下沉到 `BSP/STM32F103VE`；F407、CW32、GD32 仍需各自提供 BSP，不能直接套用 F103 参数。
+当前定位是 **带 BSP 目录的 STM32F103 工作流模板**。F103VE 和 STM32F103C8 的编译参数、启动文件、链接脚本已下沉到各自 `BSP/<id>`；F407、CW32、GD32 仍需各自提供 BSP，不能直接套用 F103 参数。
 
 ## 功能清单
 
 ### 状态栏与命令
 
-扩展 v0.8.1 注册 19 个命令，状态栏提供：
+扩展 v0.8.3 注册 19 个命令，状态栏提供：
 
 ```text
 Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 Env]
@@ -98,7 +98,8 @@ Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 
 - **新工程**：从模板复制，更新工程名、CMake `project()` 和 `launch.json` executable
 - **Keil 导入**：按 `<Target>` 分块解析；多 Target 时先选择；读取 Device/TargetName/Define/IncludePath/分组文件，写 `stm32.project.json` 和 `.vscode/keil-import.json`；不生成完整 CMakeLists
 - **多工程**：单根工作区递归发现嵌套 `stm32.project.json`（跳过 `build/.git/node_modules/Output/Listing`），支持状态栏切换
-- **BSP**：每个 `BSP/<id>/` 包含 `bsp.json` 和 `bsp.cmake`；新增同系列芯片优先新增 BSP 目录
+- **BSP**：每个 `BSP/<id>/` 包含 `bsp.json` 和 `bsp.cmake`；当前内置 F103VE/F103C8，新增同系列芯片优先新增 BSP 目录
+- **examples**：`examples/` 提供六个可构建回归工程，包含多板 `MultiBoard` 目录
 
 ### SVD / RTT / SWO
 
@@ -127,7 +128,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\stm32-workflow.ps1 `
 | 项目 | 状态 |
 |---|---|
 | F103 编译 | 通过 |
-| F103 BSP 模板编译 | 通过（`BSP/STM32F103VE`，Flash 17,696 B / RAM 2,400 B） |
+| F103VE BSP 模板编译 | 通过（`BSP/STM32F103VE`，Flash 17,696 B / RAM 2,400 B） |
+| STM32F103C8 BSP 模板编译 | 通过（`BSP/STM32F103C8`，Flash 17,632 B / 64KB，RAM 2,400 B / 20KB） |
+| examples 六个工程 | 通过（F103VE/C8 LED、UART、CAN、MultiBoard） |
 | 外部短构建目录 | 通过（同一 SHA-1 哈希目录） |
 | 多工程发现 | 单元测试通过，VS Code 端到端待验证 |
 | Flash/RAM Size | 通过 |
@@ -142,7 +145,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\stm32-workflow.ps1 `
 
 ## 已知限制
 
-1. BSP 框架已落地，但当前只内置 `STM32F103VE`；F103C8/F407/GD32/CW32 需要新增并验证各自 BSP。
+1. BSP 框架已落地，当前内置 `STM32F103VE` 和 `STM32F103C8`；F407/GD32/CW32 需要新增并验证各自 BSP。
 2. Target/Probe 选择在 BSP 存在时才会切换 `BSP_ID`；没有 BSP 的芯片会被阻止，不会自动生成启动文件或链接脚本。
 3. Keil 导入只做工程信息提取，不自动生成完整 CMakeLists。
 4. 外部构建目录可以规避构建产物路径过长，但源码路径本身仍受 Windows/工具链限制；扩展不会自动修改注册表。

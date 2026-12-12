@@ -1,0 +1,31 @@
+﻿{
+    "name":  "sub_controller",
+    "bsp":  "STM32F103C8",
+    "device":  "STM32F103C8",
+    "buildPreset":  "debug",
+    "buildDirectoryMode":  "auto",
+    "externalBuildRoot":  "",
+    "openocdTarget":  "target/stm32f1x.cfg",
+    "debugConfig":  "DAPLink: STM32F103C8",
+    "svdFile":  "Doc/STM32F103xx.svd",
+    "memory":  {
+                   "ram":  20480,
+                   "flash":  65536
+               },
+    "serial":  {
+                   "port":  "",
+                   "baudRate":  115200,
+                   "lineEnding":  "\n",
+                   "timestamp":  false,
+                   "autoReconnect":  true,
+                   "maxReconnectAttempts":  5
+               },
+    "flash":  {
+                  "probe":  "cmsis-dap",
+                  "interface":  "swd",
+                  "adapterSpeed":  100,
+                  "verify":  true,
+                  "resetAfterFlash":  true,
+                  "resetConfig":  "srst_only srst_nogate connect_assert_srst"
+              }
+}

@@ -1,0 +1,107 @@
+﻿{
+    "version":  "0.2.0",
+    "configurations":  [
+                           {
+                               "name":  "DAPLink: STM32F103VE",
+                               "type":  "cortex-debug",
+                               "request":  "launch",
+                               "servertype":  "openocd",
+                               "serverpath":  "${config:stm32Workflow.toolsRoot}/openocd/bin/openocd.exe",
+                               "armToolchainPath":  "${config:stm32Workflow.toolsRoot}/gcc-arm-none-eabi/bin",
+                               "searchDir":  [
+                                                 "${config:stm32Workflow.toolsRoot}/openocd/openocd/scripts"
+                                             ],
+                               "cwd":  "${workspaceFolder}",
+                               "executable":  "${workspaceFolder}/build/STM32F103VE/debug/f103ve_led.elf",
+                               "configFiles":  [
+                                                   "interface/cmsis-dap.cfg",
+                                                   "target/stm32f1x.cfg"
+                                               ],
+                               "device":  "STM32F103VE",
+                               "svdFile":  "${workspaceFolder}/Doc/STM32F103xx.svd",
+                               "openOCDLaunchCommands":  [
+                                                             "transport select swd",
+                                                             "adapter speed 100",
+                                                             "reset_config srst_only srst_nogate connect_assert_srst"
+                                                         ],
+                               "runToEntryPoint":  "main",
+                               "showDevDebugOutput":  "raw"
+                           },
+                           {
+                               "name":  "DAPLink: STM32F103VE (RTT)",
+                               "type":  "cortex-debug",
+                               "request":  "launch",
+                               "servertype":  "openocd",
+                               "serverpath":  "${config:stm32Workflow.toolsRoot}/openocd/bin/openocd.exe",
+                               "armToolchainPath":  "${config:stm32Workflow.toolsRoot}/gcc-arm-none-eabi/bin",
+                               "searchDir":  [
+                                                 "${config:stm32Workflow.toolsRoot}/openocd/openocd/scripts"
+                                             ],
+                               "cwd":  "${workspaceFolder}",
+                               "executable":  "${workspaceFolder}/build/STM32F103VE/debug/f103ve_led.elf",
+                               "configFiles":  [
+                                                   "interface/cmsis-dap.cfg",
+                                                   "target/stm32f1x.cfg"
+                                               ],
+                               "device":  "STM32F103VE",
+                               "svdFile":  "${workspaceFolder}/Doc/STM32F103xx.svd",
+                               "openOCDLaunchCommands":  [
+                                                             "transport select swd",
+                                                             "adapter speed 100",
+                                                             "reset_config srst_only srst_nogate connect_assert_srst"
+                                                         ],
+                               "rttConfig":  {
+                                                 "enabled":  true,
+                                                 "decoders":  [
+                                                                  {
+                                                                      "label":  "RTT Console",
+                                                                      "type":  "console",
+                                                                      "port":  0
+                                                                  }
+                                                              ]
+                                             },
+                               "runToEntryPoint":  "main",
+                               "showDevDebugOutput":  "raw"
+                           },
+                           {
+                               "name":  "DAPLink: STM32F103VE (SWO)",
+                               "type":  "cortex-debug",
+                               "request":  "launch",
+                               "servertype":  "openocd",
+                               "serverpath":  "${config:stm32Workflow.toolsRoot}/openocd/bin/openocd.exe",
+                               "armToolchainPath":  "${config:stm32Workflow.toolsRoot}/gcc-arm-none-eabi/bin",
+                               "searchDir":  [
+                                                 "${config:stm32Workflow.toolsRoot}/openocd/openocd/scripts"
+                                             ],
+                               "cwd":  "${workspaceFolder}",
+                               "executable":  "${workspaceFolder}/build/STM32F103VE/debug/f103ve_led.elf",
+                               "configFiles":  [
+                                                   "interface/cmsis-dap.cfg",
+                                                   "target/stm32f1x.cfg"
+                                               ],
+                               "device":  "STM32F103VE",
+                               "svdFile":  "${workspaceFolder}/Doc/STM32F103xx.svd",
+                               "openOCDLaunchCommands":  [
+                                                             "transport select swd",
+                                                             "adapter speed 100",
+                                                             "reset_config srst_only srst_nogate connect_assert_srst"
+                                                         ],
+                               "swoConfig":  {
+                                                 "enabled":  true,
+                                                 "cpuFrequency":  72000000,
+                                                 "swoFrequency":  2000000,
+                                                 "source":  "probe",
+                                                 "decoders":  [
+                                                                  {
+                                                                      "label":  "SWO Console",
+                                                                      "type":  "console",
+                                                                      "port":  0
+                                                                  }
+                                                              ]
+                                             },
+                               "runToEntryPoint":  "main",
+                               "showDevDebugOutput":  "raw"
+                           }
+                       ]
+}
+

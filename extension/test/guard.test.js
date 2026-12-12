@@ -57,11 +57,24 @@ test('project without a BSP directory only exposes its current legacy target', (
     }
 });
 
-test('actual template exposes only its validated F103VE BSP', () => {
+test('actual template exposes both validated F103 BSPs', () => {
     const errors = [];
     const guard = loadExtension(errors);
     const template = path.join(__dirname, '..', '..', 'templates', 'stm32f103_can');
-    const targets = guard.getAvailableTargets(template);
-    assert.equal(targets.length, 1);
-    assert.equal(targets[0].device, 'STM32F103VE');
+    const targets = guard.getAvailableTargets(template).map((target) => target.device).sort();
+    assert.deepEqual(targets, ['STM32F103C8', 'STM32F103VE'].sort());
+});
+
+test('corrupt project config falls back and reports a clear error', () => {
+    const root = makeRoot();
+    try {
+        fs.writeFileSync(path.join(root, 'stm32.project.json'), '{ broken json');
+        const errors = [];
+        const guard = loadExtension(errors);
+        const config = guard.getProjectConfig(root);
+        assert.equal(config.buildPreset, 'debug');
+        assert.ok(errors.some((message) => message.includes('解析失败')));
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
 });

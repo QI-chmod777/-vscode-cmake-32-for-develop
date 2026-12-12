@@ -1,4 +1,4 @@
-# STM32F103VE CMake / VS Code 工程说明
+# STM32F103VE / STM32F103C8 CMake / VS Code 工程说明
 
 本工程保留原 Keil `Project\RVMDK（uv5）` 工程不动，新增 CMake 构建。
 
@@ -24,12 +24,13 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
 ## 目录
 
 - `CMakeLists.txt`：源文件、头文件、编译/链接选项
-- `BSP/STM32F103VE/bsp.json`：芯片、内存、OpenOCD、SVD 描述
-- `BSP/STM32F103VE/bsp.cmake`：该芯片的编译参数、启动文件、外设库、链接脚本
-- `CMakePresets.json`：`debug` / `release` 两套配置
+- `BSP/STM32F103VE/bsp.json` / `BSP/STM32F103C8/bsp.json`：芯片、内存、OpenOCD、SVD 描述
+- `BSP/STM32F103VE/bsp.cmake` / `BSP/STM32F103C8/bsp.cmake`：各芯片的编译参数、启动文件、外设库、链接脚本
+- `CMakePresets.json`：`debug` / `release` / `debug-c8` / `release-c8`
 - `cmake/arm-none-eabi.cmake`：ARM GCC 交叉编译工具链
 - `ld/STM32F103VE_FLASH.ld`：512KB Flash / 64KB RAM 链接脚本
-- `Libraries/CMSIS/startup/startup_stm32f10x_hd_gcc.S`：GNU 汇编启动文件（由 Keil 启动文件向量表生成）
+- `ld/STM32F103C8_FLASH.ld`：64KB Flash / 20KB RAM 链接脚本
+- `Libraries/CMSIS/startup/startup_stm32f10x_hd_gcc.S` / `startup_stm32f10x_md_gcc.S`：GNU 汇编启动文件
 - `.vscode/`：VS Code CMake、构建任务和 DAPLink 调试配置
 
 ## VS Code 按钮
@@ -46,7 +47,7 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
 - 多工程时显示工程切换按钮
 
 资源管理器标题栏和 C/C++ 编辑器标题栏也提供 `Build` / `Flash` 按钮。
-扩展安装包：`D:\vs code\tools\stm32-workflow-0.8.1.vsix`
+扩展安装包：`D:\vs code\tools\stm32-workflow-0.8.3.vsix`
 
 串口操作：
 

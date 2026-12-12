@@ -20,6 +20,24 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "debug-c8",
+      "displayName": "Debug (STM32F103C8)",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/STM32F103C8/debug",
+      "cacheVariables": {
+        "BSP_ID": "STM32F103C8"
+      }
+    },
+    {
+      "name": "release-c8",
+      "displayName": "Release (STM32F103C8)",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/STM32F103C8/release",
+      "cacheVariables": {
+        "BSP_ID": "STM32F103C8"
+      }
     }
   ],
   "buildPresets": [
@@ -30,6 +48,14 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "debug-c8",
+      "configurePreset": "debug-c8"
+    },
+    {
+      "name": "release-c8",
+      "configurePreset": "release-c8"
     }
   ]
 }

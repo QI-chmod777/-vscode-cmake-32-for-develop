@@ -5,9 +5,9 @@
 包含：
 
 - `develop32` VS Code Profile 的设置和扩展清单
-- 本地扩展 `local.stm32-workflow` v0.8.1（Build / Flash / Clean / Debug / Serial / Target / Size）
+- 本地扩展 `local.stm32-workflow` v0.8.3（Build / Flash / Clean / Debug / Serial / Target / Size）
 - 统一 PowerShell 工作流脚本（编译、烧录、清理、串口监视）
-- STM32F103VET6 标准外设库 CMake 工程模板（BSP 目录管理芯片参数）
+- STM32F103VE / F103C8 标准外设库 CMake 工程模板（BSP 目录管理芯片参数）
 - BSP 文件与配置校验、未知目标阻止、BSP 独立构建目录
 - DAPLink + OpenOCD 烧录/调试配置
 - SVD 外设寄存器查看、RTT/SWO 调试配置（硬件 halt 未通过前仅作配置）
@@ -57,7 +57,7 @@ $env:STM32_TOOLS_ROOT = 'D:\your-tools'
 powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 ```
 
-脚本会把 `packages\stm32-workflow-0.8.1.vsix` 安装到 `develop32` Profile。
+脚本会把 `packages\stm32-workflow-0.8.3.vsix` 安装到 `develop32` Profile。
 
 主要扩展：
 
@@ -162,17 +162,27 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 │  └─ extensions.txt           # 扩展列表
 ├─ extension/                  # 本地扩展源码
 ├─ packages/
-│  └─ stm32-workflow-0.8.1.vsix
+│  └─ stm32-workflow-0.8.3.vsix
 ├─ scripts/
 │  ├─ stm32-workflow.ps1       # Build/Flash/Clean/Serial 脚本
+│  ├─ test-workflow-system.ps1 # 示例工程/回归测试入口
 │  ├─ install-extension.ps1
 │  ├─ install-profile.ps1
 │  ├─ check-environment.ps1
 │  └─ env.example.ps1
-└─ templates/
-   └─ stm32f103_can/           # F103 标准库 CMake 工程模板
-      └─ BSP/
-         └─ STM32F103VE/      # 芯片描述和 CMake 片段
+├─ templates/
+│  └─ stm32f103_can/           # F103 标准库 CMake 工程模板
+│     └─ BSP/
+│        ├─ STM32F103VE/       # 512KB Flash / 64KB RAM
+│        └─ STM32F103C8/       # 64KB Flash / 20KB RAM
+└─ examples/                   # 可构建的回归示例工程
+   ├─ 01_F103VE_LED/
+   ├─ 02_F103C8_LED/
+   ├─ 03_F103VE_UART/
+   ├─ 04_F103VE_CAN/
+   └─ MultiBoard/
+      ├─ MainController/
+      └─ SubController/
 ```
 
 ## 文档
@@ -187,5 +197,5 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 - 本配置在 Windows 10/11 上验证。
 - F103 模板使用 STM32F10x 标准外设库、`STM32F10X_HD`、`USE_STDPERIPH_DRIVER`。
 - 芯片相关参数已下沉到 `templates/stm32f103_can/BSP/<id>/`；新增同系列芯片优先复制 BSP 目录，不要把芯片参数写回扩展源码。
-- F407/CW32/GD32 等芯片需要按芯片提供独立 BSP（启动文件、链接脚本、宏定义、OpenOCD/pyOCD 配置）；当前仓库只内置 F103VE BSP，不能直接套用。
+- 当前仓库内置 `STM32F103VE` 和 `STM32F103C8` 两个 BSP；F407/CW32/GD32 需要按芯片提供独立 BSP（启动文件、链接脚本、宏定义、OpenOCD/pyOCD 配置），不能直接套用 F103 参数。
 - DAPLink 的 NRST 必须接到目标板，本板 OpenOCD 使用 `reset_config srst_only srst_nogate connect_assert_srst`。

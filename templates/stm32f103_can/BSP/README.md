@@ -4,9 +4,12 @@
 
 ```text
 BSP/
-└── STM32F103VE/
-    ├── bsp.json     # 扩展读取的芯片/内存/OpenOCD/SVD 描述
-    └── bsp.cmake    # CMake 读取的编译参数、启动文件、链接脚本
+├── STM32F103VE/
+│   ├── bsp.json     # 扩展读取的芯片/内存/OpenOCD/SVD 描述
+│   └── bsp.cmake    # CMake 读取的编译参数、启动文件、链接脚本
+└── STM32F103C8/
+    ├── bsp.json
+    └── bsp.cmake
 ```
 
 `bsp.cmake` 需要提供：

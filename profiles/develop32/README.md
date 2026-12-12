@@ -33,4 +33,4 @@ marus25.cortex-debug
 local.stm32-workflow
 ```
 
-`local.stm32-workflow` 从 `packages/stm32-workflow-0.8.1.vsix` 安装。
+`local.stm32-workflow` 从 `packages/stm32-workflow-0.8.3.vsix` 安装。

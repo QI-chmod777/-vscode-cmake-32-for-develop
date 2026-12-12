@@ -1,0 +1,21 @@
+{
+  "id": "STM32F103C8",
+  "vendor": "ST",
+  "family": "STM32F1",
+  "core": "cortex-m3",
+  "library": "SPL",
+  "cmake": "bsp.cmake",
+  "memory": {
+    "flash": 65536,
+    "ram": 20480
+  },
+  "openocd": {
+    "target": "target/stm32f1x.cfg"
+  },
+  "svd": "Doc/STM32F103xx.svd",
+  "validation": {
+    "build": "pending",
+    "flash": "pending",
+    "debug": "pending"
+  }
+}

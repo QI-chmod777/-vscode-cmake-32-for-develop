@@ -590,6 +590,7 @@ async function selectTarget() {
         return;
     }
     const config = getProjectConfig(root);
+    const previousTarget = String(config.bsp || config.device || '').toUpperCase();
     const availableTargets = getAvailableTargets(root);
     const choices = availableTargets.map((target) => ({
         label: target.device,
@@ -624,6 +625,10 @@ async function selectTarget() {
     saveProjectConfig(root, config);
     updateTargetItem();
     vscode.window.showInformationMessage(`STM32 目标: ${config.device}`);
+    const newTarget = String(target.bspId || target.device).toUpperCase();
+    if (previousTarget && previousTarget !== newTarget) {
+        vscode.window.showWarningMessage(`已切换 BSP: ${previousTarget} -> ${newTarget}。BSP 只切换芯片/编译/链接配置，应用层外设和引脚是否兼容需自行确认。`);
+    }
 }
 
 async function selectProbe() {
@@ -1160,5 +1165,5 @@ function deactivate() {
 module.exports = {
     activate,
     deactivate,
-    __test: { getAvailableTargets, getBuildGuard }
+    __test: { getAvailableTargets, getBuildGuard, getProjectConfig }
 };

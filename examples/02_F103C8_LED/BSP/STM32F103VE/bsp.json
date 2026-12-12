@@ -1,0 +1,21 @@
+{
+  "id": "STM32F103VE",
+  "vendor": "ST",
+  "family": "STM32F1",
+  "core": "cortex-m3",
+  "library": "SPL",
+  "cmake": "bsp.cmake",
+  "memory": {
+    "flash": 524288,
+    "ram": 65536
+  },
+  "openocd": {
+    "target": "target/stm32f1x.cfg"
+  },
+  "svd": "Doc/STM32F103xx.svd",
+  "validation": {
+    "build": "passed",
+    "flash": "passed",
+    "debug": "pending"
+  }
+}

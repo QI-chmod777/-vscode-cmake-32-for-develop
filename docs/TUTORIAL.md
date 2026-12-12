@@ -105,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 或者手动安装：
 
 ```powershell
-code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.1.vsix --force
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.3.vsix --force
 ```
 
 还需要安装：
@@ -378,7 +378,7 @@ serial  打开串口监视器
 
 ## 5. 本地扩展
 
-源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.1.vsix`。
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.3.vsix`。
 
 状态栏提供：
 
@@ -403,16 +403,14 @@ $env:STM32_WORKFLOW_SCRIPT = 'D:\your-tools\stm32-workflow\stm32-workflow.ps1'
 
 ## 6. 其他芯片
 
-当前模板内置 `BSP/STM32F103VE`：
+当前模板内置两个 BSP：
 
-- `-mcpu=cortex-m3`
-- `-mfloat-abi=soft`
-- `STM32F10X_HD`
-- `USE_STDPERIPH_DRIVER`
-- `target/stm32f1x.cfg`
-- 512 KB Flash / 64 KB RAM
+- `BSP/STM32F103VE`：`STM32F10X_HD`、512 KB Flash / 64 KB RAM
+- `BSP/STM32F103C8`：`STM32F10X_MD`、64 KB Flash / 20 KB RAM
 
-新增 F407 或其他芯片时，复制 `BSP/STM32F103VE` 为 `BSP/<新型号>`，修改 `bsp.json` 和 `bsp.cmake` 中的 CPU、启动文件、链接脚本、宏、内存、OpenOCD 和 SVD，然后把 `stm32.project.json` 的 `bsp` 改为新目录名。CW32/GD32 还需要厂商的启动文件、链接脚本和烧录算法；不要直接复用 F103 的链接脚本。
+两者都使用 `-mcpu=cortex-m3`、`-mfloat-abi=soft`、`target/stm32f1x.cfg`，但启动文件和链接脚本不同。
+
+新增 F407 或其他芯片时，复制一个最接近的 `BSP/<型号>` 目录，修改 `bsp.json` 和 `bsp.cmake` 中的 CPU、启动文件、链接脚本、宏、内存、OpenOCD 和 SVD，然后把 `stm32.project.json` 的 `bsp` 改为新目录名。CW32/GD32 还需要厂商的启动文件、链接脚本和烧录算法；不要直接复用 F103 的链接脚本。
 
 ## 7. 安全
 
