@@ -924,11 +924,18 @@ async function debugProject() {
             return;
         }
     }
-    const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
-    if (config.debugConfig && folder) {
-        await vscode.debug.startDebugging(folder, config.debugConfig);
-    } else {
-        await vscode.commands.executeCommand('workbench.action.debug.start');
+    try {
+        const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
+        if (config.debugConfig && folder) {
+            const started = await vscode.debug.startDebugging(folder, config.debugConfig);
+            if (!started) {
+                showError(`调试配置启动失败: ${config.debugConfig}`);
+            }
+        } else {
+            await vscode.commands.executeCommand('workbench.action.debug.start');
+        }
+    } catch (error) {
+        showError(`调试启动失败: ${error.message}`);
     }
 }
 
