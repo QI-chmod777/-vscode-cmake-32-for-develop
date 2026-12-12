@@ -1,7 +1,10 @@
 {
     "name": "stm32f103_can",
+    "bsp": "STM32F103VE",
     "device": "STM32F103VE",
     "buildPreset": "debug",
+    "buildDirectoryMode": "auto",
+    "externalBuildRoot": "",
     "openocdTarget": "target/stm32f1x.cfg",
     "debugConfig": "DAPLink: STM32F103VE",
     "svdFile": "Doc/STM32F103xx.svd",

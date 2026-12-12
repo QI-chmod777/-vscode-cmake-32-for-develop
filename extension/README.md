@@ -1,10 +1,12 @@
 # STM32 Workflow 扩展源码
 
-版本：`0.5.0`
+版本：`0.7.0`
 
 ## 文件
 
 - `extension.js`：状态栏和命令实现
+- `lib/`：目标、工具链、构建上下文、调试配置等纯函数
+- `scripts/stm32-workflow.ps1`：随 VSIX 打包的工作流脚本
 - `package.json`：扩展清单
 - `extension.vsixmanifest`：VSIX 清单
 - `[Content_Types].xml`：VSIX 内容类型
@@ -23,8 +25,9 @@ Build  Flash  Clean  Debug  🔌 Select Port
 - Debug 前检查 ELF，必要时自动编译
 - Flash/RAM 使用率状态（`arm-none-eabi-size`）
 - Target / Probe 快速选择
-- 多工程切换
+- 多工程自动发现与切换（单根工作区内递归查找）
 - 从模板新建工程、导入 Keil `.uvprojx` 信息
+- 目标芯片无 BSP 时阻止 Build/Flash/Debug，避免误用 F103 参数
 - SVD 外设文件入口、RTT/SWO 调试配置
 
 ## 构建 VSIX
@@ -35,18 +38,14 @@ Build  Flash  Clean  Debug  🔌 Select Port
 powershell -ExecutionPolicy Bypass -File .\scripts\build-extension.ps1
 ```
 
-或者使用已有的 `packages/stm32-workflow-0.5.0.vsix`。
+或者使用已有的 `packages/stm32-workflow-0.7.0.vsix`。
 
 ## 脚本路径
 
-默认脚本路径：
+扩展优先使用 VSIX 内置脚本，其次使用环境变量和工具链目录：
 
 ```text
-D:\vs code\tools\stm32-workflow\stm32-workflow.ps1
-```
-
-可用环境变量覆盖：
-
-```powershell
-$env:STM32_WORKFLOW_SCRIPT = 'D:\your-tools\stm32-workflow\stm32-workflow.ps1'
+<extension>/scripts/stm32-workflow.ps1
+%STM32_WORKFLOW_SCRIPT%
+<STM32_TOOLS_ROOT>/stm32-workflow/stm32-workflow.ps1
 ```

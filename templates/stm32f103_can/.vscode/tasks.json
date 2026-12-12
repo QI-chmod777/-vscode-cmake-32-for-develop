@@ -4,7 +4,7 @@
         {
             "label": "CMake: configure",
             "type": "shell",
-            "command": "D:/vs code/tools/cmake/bin/cmake.exe",
+            "command": "${config:stm32Workflow.toolsRoot}/cmake/bin/cmake.exe",
             "args": [
                 "--preset",
                 "debug"
@@ -17,7 +17,7 @@
         {
             "label": "CMake: build",
             "type": "shell",
-            "command": "D:/vs code/tools/cmake/bin/cmake.exe",
+            "command": "${config:stm32Workflow.toolsRoot}/cmake/bin/cmake.exe",
             "args": [
                 "--build",
                 "--preset",
@@ -44,7 +44,7 @@
                 "-ExecutionPolicy",
                 "Bypass",
                 "-File",
-                "D:/vs code/tools/stm32-workflow/stm32-workflow.ps1",
+                "${config:stm32Workflow.toolsRoot}/stm32-workflow/stm32-workflow.ps1",
                 "-Action",
                 "flash",
                 "-ProjectRoot",

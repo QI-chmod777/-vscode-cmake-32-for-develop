@@ -5,11 +5,12 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-set(MCU_FLAGS -mcpu=cortex-m3 -mthumb -mfloat-abi=soft)
-
-file(GLOB FWLIB_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/FWlib/src/*.c"
-)
+set(BSP_ID "STM32F103VE" CACHE STRING "BSP id")
+set(BSP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/BSP/${BSP_ID}")
+if(NOT EXISTS "${BSP_DIR}/bsp.cmake")
+    message(FATAL_ERROR "BSP not found: ${BSP_DIR}")
+endif()
+include("${BSP_DIR}/bsp.cmake")
 
 set(APP_SOURCES
     User/main.c
@@ -17,32 +18,28 @@ set(APP_SOURCES
     User/Hardware/Vofa/vofa.c
     User/Hardware/UART/uart.c
     User/Hardware/can/can.c
-    Libraries/CMSIS/system_stm32f10x.c
-    Libraries/CMSIS/startup/startup_stm32f10x_hd_gcc.S
-    ${FWLIB_SOURCES}
+    ${BSP_SOURCES}
 )
 
 add_executable(${PROJECT_NAME} ${APP_SOURCES})
 set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX ".elf")
 
 target_include_directories(${PROJECT_NAME} PRIVATE
-    Libraries/CMSIS
-    Libraries/FWlib/inc
     User
     User/Hardware/Vofa
     User/Hardware/UART
     User/Hardware/can
+    ${BSP_INCLUDE_DIRS}
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
-    STM32F10X_HD
-    USE_STDPERIPH_DRIVER
+    ${BSP_DEFINITIONS}
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE m)
 
 target_compile_options(${PROJECT_NAME} PRIVATE
-    ${MCU_FLAGS}
+    ${BSP_MCU_FLAGS}
     -ffunction-sections
     -fdata-sections
     -Wall
@@ -53,8 +50,8 @@ target_compile_options(${PROJECT_NAME} PRIVATE
 )
 
 target_link_options(${PROJECT_NAME} PRIVATE
-    ${MCU_FLAGS}
-    -T${CMAKE_CURRENT_SOURCE_DIR}/ld/STM32F103VE_FLASH.ld
+    ${BSP_MCU_FLAGS}
+    -T${BSP_LINKER_SCRIPT}
     -Wl,--gc-sections
     -Wl,-Map=${PROJECT_NAME}.map
     -Wl,--print-memory-usage

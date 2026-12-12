@@ -94,7 +94,7 @@ reset_config srst_only srst_nogate connect_assert_srst
 
 ## 状态栏没有 Serial 按钮
 
-1. 确认安装的是 `local.stm32-workflow@0.5.0`
+1. 确认安装的是 `local.stm32-workflow@0.7.0`
 2. 重新加载 VS Code 窗口：`Developer: Reload Window`
 3. 确认工作区根目录有 `stm32.project.json` 或 `CMakeLists.txt`
 

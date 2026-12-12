@@ -1,19 +1,20 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const vscode = require('vscode');
+const { TARGETS, findTarget, getMemory } = require('./lib/targets');
+const { resolveWorkflowScript } = require('./lib/paths');
+const { resolveToolsRoot, createToolchain } = require('./lib/toolchain');
+const { resolveBuildContext } = require('./lib/buildContext');
+const { buildDebugConfiguration } = require('./lib/debug');
+const { discoverProjectRoots } = require('./lib/projects');
+const { loadBspTargets } = require('./lib/bsp');
 
-const SCRIPT = process.env.STM32_WORKFLOW_SCRIPT || 'D:\\vs code\\tools\\stm32-workflow\\stm32-workflow.ps1';
 const DEFAULT_BAUD = 115200;
 const SOURCE_EXTENSIONS = /\.(c|h|cpp|hpp|s|S|ld|cmake)$/;
 const SOURCE_FILES = new Set(['CMakeLists.txt', 'CMakePresets.json']);
 const warnedConfigRoots = new Set();
-const TARGETS = [
-    { device: 'STM32F103VE', openocdTarget: 'target/stm32f1x.cfg', flash: 524288, ram: 65536, svdFile: 'Doc/STM32F103xx.svd' },
-    { device: 'STM32F103C8', openocdTarget: 'target/stm32f1x.cfg', flash: 65536, ram: 20480, svdFile: 'Doc/STM32F103xx.svd' },
-    { device: 'STM32F407VE', openocdTarget: 'target/stm32f4x.cfg', flash: 524288, ram: 131072, svdFile: 'Doc/STM32F407xx.svd' },
-    { device: 'STM32F407VG', openocdTarget: 'target/stm32f4x.cfg', flash: 1048576, ram: 196608, svdFile: 'Doc/STM32F407xx.svd' }
-];
 
 let terminal;
 let serialTerminal;
@@ -26,19 +27,43 @@ let sizeTimer;
 let sizeRefreshInFlight = false;
 let selectedProjectRoot;
 let extensionContext;
+let projectRootsCacheKey;
+let projectRootsCache = [];
 const items = [];
 
 function isProjectRoot(root) {
     return fs.existsSync(path.join(root, 'stm32.project.json'));
 }
 
+function invalidateProjectRoots() {
+    projectRootsCacheKey = undefined;
+    projectRootsCache = [];
+}
+
+function getProjectRoots() {
+    const workspaceRoots = (vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath);
+    const cacheKey = workspaceRoots.join('|');
+    if (cacheKey === projectRootsCacheKey) {
+        return projectRootsCache;
+    }
+    const roots = new Set();
+    for (const workspaceRoot of workspaceRoots) {
+        for (const root of discoverProjectRoots(workspaceRoot)) {
+            roots.add(path.resolve(root));
+        }
+    }
+    projectRootsCacheKey = cacheKey;
+    projectRootsCache = [...roots].sort((left, right) => left.length - right.length || left.localeCompare(right));
+    return projectRootsCache;
+}
+
 function getProjectFolders() {
-    return (vscode.workspace.workspaceFolders || []).filter((folder) => isProjectRoot(folder.uri.fsPath));
+    return getProjectRoots().map((root) => ({ uri: vscode.Uri.file(root), fsPath: root }));
 }
 
 function getProjectRoot() {
     const folders = getProjectFolders();
-    if (selectedProjectRoot && folders.some((folder) => path.resolve(folder.uri.fsPath) === path.resolve(selectedProjectRoot))) {
+    if (selectedProjectRoot && folders.some((folder) => path.resolve(folder.fsPath) === path.resolve(selectedProjectRoot))) {
         return selectedProjectRoot;
     }
     if (selectedProjectRoot) {
@@ -50,12 +75,18 @@ function getProjectRoot() {
 
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor) {
-        const activeFolder = vscode.workspace.getWorkspaceFolder(activeEditor.document.uri);
-        if (activeFolder && isProjectRoot(activeFolder.uri.fsPath)) {
-            return activeFolder.uri.fsPath;
+        const activeFile = activeEditor.document.uri.fsPath;
+        const activeProject = folders
+            .filter((folder) => {
+                const relative = path.relative(folder.fsPath, activeFile);
+                return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+            })
+            .sort((left, right) => right.fsPath.length - left.fsPath.length)[0];
+        if (activeProject) {
+            return activeProject.fsPath;
         }
     }
-    return folders[0] ? folders[0].uri.fsPath : undefined;
+    return folders[0] ? folders[0].fsPath : undefined;
 }
 
 function inferProjectName(root) {
@@ -101,11 +132,46 @@ function saveProjectConfig(root, config) {
     fs.renameSync(tempPath, configPath);
 }
 
-function getToolsRoot() {
-    return process.env.STM32_TOOLS_ROOT ||
-        vscode.workspace.getConfiguration('stm32Workflow').get('toolsRoot') ||
-        'D:\\vs code\\tools';
+function getToolsRoot(root = getProjectRoot()) {
+    const config = root ? getProjectConfig(root) : {};
+    return resolveToolsRoot({
+        projectRoot: config.toolsRoot,
+        envRoot: process.env.STM32_TOOLS_ROOT,
+        settingRoot: vscode.workspace.getConfiguration('stm32Workflow').get('toolsRoot'),
+        defaults: [
+            'D:\\vs code\\tools',
+            path.join(process.env.USERPROFILE || os.homedir(), '.stm32-tools'),
+            path.join(process.env.LOCALAPPDATA || '', 'STM32Tools')
+        ]
+    });
 }
+
+function getToolchain(root = getProjectRoot()) {
+    return createToolchain(getToolsRoot(root));
+}
+
+function getWorkflowScript(root = getProjectRoot()) {
+    return resolveWorkflowScript({
+        envScript: process.env.STM32_WORKFLOW_SCRIPT,
+        extensionDir: __dirname,
+        toolsRoot: getToolsRoot(root)
+    });
+}
+
+function getBuildGuard(root, config) {
+    const target = findTarget(config.device, getAvailableTargets(root));
+    if (!target || !target.openocdTarget) {
+        showError(`未找到 ${config.device || '当前芯片'} 的完整 BSP 描述；已阻止使用 F103 模板编译/烧录。`);
+        return undefined;
+    }
+    return target;
+}
+
+function getAvailableTargets(root) {
+    const projectTargets = loadBspTargets(root);
+    return projectTargets.length > 0 ? projectTargets : TARGETS;
+}
+
 
 function showError(message) {
     vscode.window.showErrorMessage(`STM32 Workflow: ${message}`);
@@ -115,6 +181,9 @@ function runAction(action) {
     const root = getProjectRoot();
     if (!root) {
         showError('请先打开 STM32 项目文件夹');
+        return;
+    }
+    if ((action === 'build' || action === 'flash') && !getBuildGuard(root, getProjectConfig(root))) {
         return;
     }
 
@@ -127,8 +196,13 @@ function runAction(action) {
         shellPath: process.platform === 'win32' ? 'powershell.exe' : undefined
     });
     terminal.show();
-    const toolsRoot = getToolsRoot().replace(/'/g, "''");
-    const scriptPath = SCRIPT.replace(/'/g, "''");
+    const toolsRoot = getToolsRoot(root).replace(/'/g, "''");
+    const workflowScript = getWorkflowScript(root);
+    if (!fs.existsSync(workflowScript)) {
+        showError(`工作流脚本不存在: ${workflowScript}`);
+        return;
+    }
+    const scriptPath = workflowScript.replace(/'/g, "''");
     const projectRoot = root.replace(/'/g, "''");
     const command = `$env:STM32_TOOLS_ROOT = '${toolsRoot}'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File '${scriptPath}' -Action ${action} -ProjectRoot '${projectRoot}'`;
     terminal.sendText(command, true);
@@ -136,12 +210,17 @@ function runAction(action) {
 
 function execWorkflow(root, action) {
     return new Promise((resolve, reject) => {
-        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-Action', action, '-ProjectRoot', root];
+        const workflowScript = getWorkflowScript(root);
+        if (!fs.existsSync(workflowScript)) {
+            reject(new Error(`workflow script not found: ${workflowScript}`));
+            return;
+        }
+        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', workflowScript, '-Action', action, '-ProjectRoot', root];
         const child = execFile('powershell.exe', args, {
             cwd: root,
             windowsHide: true,
             maxBuffer: 10 * 1024 * 1024,
-            env: { ...process.env, STM32_TOOLS_ROOT: getToolsRoot() }
+            env: { ...process.env, STM32_TOOLS_ROOT: getToolsRoot(root) }
         });
         if (outputChannel) {
             child.stdout.on('data', (chunk) => outputChannel.append(chunk.toString()));
@@ -366,8 +445,13 @@ function openSerialMonitor() {
         shellPath: process.platform === 'win32' ? 'powershell.exe' : undefined
     });
     serialTerminal.show();
-    const toolsRoot = getToolsRoot().replace(/'/g, "''");
-    const scriptPath = SCRIPT.replace(/'/g, "''");
+    const toolsRoot = getToolsRoot(root).replace(/'/g, "''");
+    const workflowScript = getWorkflowScript(root);
+    if (!fs.existsSync(workflowScript)) {
+        showError(`工作流脚本不存在: ${workflowScript}`);
+        return;
+    }
+    const scriptPath = workflowScript.replace(/'/g, "''");
     const projectRoot = root.replace(/'/g, "''");
     const command = `$env:STM32_TOOLS_ROOT = '${toolsRoot}'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File '${scriptPath}' -Action serial -ProjectRoot '${projectRoot}'`;
     serialTerminal.sendText(command, true);
@@ -414,16 +498,17 @@ async function serialMenu() {
 }
 
 function getToolChecks() {
-    const toolsRoot = getToolsRoot();
+    const root = getProjectRoot();
+    const tools = getToolchain(root);
     return [
-        { name: 'CMake', path: path.join(toolsRoot, 'cmake', 'bin', 'cmake.exe') },
-        { name: 'Ninja', path: path.join(toolsRoot, 'ninja', 'ninja.exe') },
-        { name: 'ARM GCC', path: path.join(toolsRoot, 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-gcc.exe') },
-        { name: 'ARM GDB', path: path.join(toolsRoot, 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-gdb.exe') },
-        { name: 'ARM size', path: path.join(toolsRoot, 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-size.exe') },
-        { name: 'OpenOCD', path: path.join(toolsRoot, 'openocd', 'bin', 'openocd.exe') },
-        { name: 'OpenOCD scripts', path: path.join(toolsRoot, 'openocd', 'openocd', 'scripts') },
-        { name: 'Workflow script', path: SCRIPT }
+        { name: 'CMake', path: tools.cmake },
+        { name: 'Ninja', path: tools.ninja },
+        { name: 'ARM GCC', path: tools.gcc },
+        { name: 'ARM GDB', path: tools.gdb },
+        { name: 'ARM size', path: tools.size },
+        { name: 'OpenOCD', path: tools.openocd },
+        { name: 'OpenOCD scripts', path: tools.openocdScripts },
+        { name: 'Workflow script', path: getWorkflowScript(root) }
     ];
 }
 
@@ -456,22 +541,6 @@ function checkEnvironment() {
     updateEnvironmentItem();
 }
 
-function getTargetPreset(config) {
-    const device = String(config.device || '').toUpperCase();
-    return TARGETS
-        .slice()
-        .sort((left, right) => right.device.length - left.device.length)
-        .find((target) => device === target.device.toUpperCase() || device.startsWith(target.device.toUpperCase()));
-}
-
-function getMemory(config) {
-    const preset = getTargetPreset(config);
-    return {
-        flash: Number(config.memory?.flash || preset?.flash || 524288),
-        ram: Number(config.memory?.ram || preset?.ram || 65536)
-    };
-}
-
 function updateTargetItem() {
     if (!targetItem) {
         return;
@@ -483,8 +552,9 @@ function updateTargetItem() {
     }
     const config = getProjectConfig(root);
     const probe = config.flash?.probe || 'cmsis-dap';
-    targetItem.text = `$(chip) ${config.device || 'Unknown'} · ${probe}`;
-    targetItem.tooltip = `STM32 目标: ${config.device || 'Unknown'}\n烧录探针: ${probe}\nOpenOCD: ${config.openocdTarget || '未配置'}`;
+    const supported = findTarget(config.device, getAvailableTargets(root));
+    targetItem.text = `${supported ? '$(chip)' : '$(warning)'} ${config.device || 'Unknown'} · ${probe}`;
+    targetItem.tooltip = `STM32 目标: ${config.device || 'Unknown'}\n烧录探针: ${probe}\nOpenOCD: ${config.openocdTarget || '未配置'}${supported ? '' : '\n当前没有匹配 BSP，Build/Flash/Debug 已阻止'}`;
     targetItem.show();
 }
 
@@ -495,34 +565,36 @@ async function selectTarget() {
         return;
     }
     const config = getProjectConfig(root);
-    const choices = TARGETS.map((target) => ({
+    const availableTargets = getAvailableTargets(root);
+    const choices = availableTargets.map((target) => ({
         label: target.device,
-        description: `${Math.round(target.flash / 1024)} KB Flash / ${Math.round(target.ram / 1024)} KB RAM · ${target.openocdTarget}`,
+        description: `${Math.round((target.flash || 0) / 1024)} KB Flash / ${Math.round((target.ram || 0) / 1024)} KB RAM · ${target.openocdTarget || 'OpenOCD 未配置'}`,
         target
     }));
-    choices.push({ label: '$(edit) 手动输入型号', description: '只修改 device 字段', custom: true });
+    choices.push({ label: '$(edit) 手动输入型号', description: '仅接受已有 BSP 的型号', custom: true });
     const picked = await vscode.window.showQuickPick(choices, { placeHolder: '选择 STM32 目标' });
     if (!picked) {
         return;
     }
+    let target = picked.target;
     if (picked.custom) {
         const device = await vscode.window.showInputBox({ prompt: 'STM32 型号', value: config.device || 'STM32F103VE' });
         if (!device) {
             return;
         }
-        config.device = device;
-        config.debugConfig = `DAPLink: ${device}`;
-        config.openocdTarget = device.match(/^STM32F4/i) ? 'target/stm32f4x.cfg' : 'target/stm32f1x.cfg';
-        config.memory = undefined;
-        config.svdFile = undefined;
-    } else {
-        config.device = picked.target.device;
-        config.openocdTarget = picked.target.openocdTarget;
-        config.memory = { flash: picked.target.flash, ram: picked.target.ram };
-        config.debugConfig = `DAPLink: ${picked.target.device}`;
-        if (picked.target.svdFile) {
-            config.svdFile = picked.target.svdFile;
+        target = findTarget(device, availableTargets);
+        if (!target) {
+            showError(`未找到 ${device} 的 BSP；当前仅支持 ${availableTargets.map((item) => item.device).join(', ')}`);
+            return;
         }
+    }
+    config.device = target.device;
+    config.bsp = target.bspId || target.device;
+    config.openocdTarget = target.openocdTarget;
+    config.memory = { flash: target.flash, ram: target.ram };
+    config.debugConfig = `DAPLink: ${target.device}`;
+    if (target.svdFile) {
+        config.svdFile = target.svdFile;
     }
     saveProjectConfig(root, config);
     updateTargetItem();
@@ -592,6 +664,7 @@ function openSvd() {
 }
 
 async function selectProject() {
+    invalidateProjectRoots();
     const folders = getProjectFolders();
     if (folders.length === 0) {
         showError('没有找到 STM32 工程');
@@ -635,12 +708,12 @@ function updateProjectItem() {
 
 function readSize(root, config) {
     return new Promise((resolve, reject) => {
-        const elf = path.join(root, 'build', config.buildPreset || 'debug', `${config.name}.elf`);
+        const elf = resolveBuildContext(root, config).elf;
         if (!fs.existsSync(elf)) {
             reject(new Error(`ELF not found: ${elf}`));
             return;
         }
-        const sizeTool = path.join(getToolsRoot(), 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-size.exe');
+        const sizeTool = getToolchain(root).size;
         if (!fs.existsSync(sizeTool)) {
             reject(new Error(`size tool not found: ${sizeTool}`));
             return;
@@ -656,7 +729,7 @@ function readSize(root, config) {
                 reject(new Error(`unexpected size output: ${stdout}`));
                 return;
             }
-            const memory = getMemory(config);
+            const memory = getMemory(config, getAvailableTargets(root));
             const flash = fields[0] + fields[1];
             const ram = fields[1] + fields[2];
             resolve({
@@ -839,31 +912,34 @@ async function importKeil() {
         return;
     }
     const root = parent[0].fsPath;
-    const normalizedDevice = device.replace(/x$/i, '');
-    const preset = TARGETS.find((target) => target.device.toUpperCase() === normalizedDevice.toUpperCase());
-    const configPath = path.join(root, 'stm32.project.json');
-    const config = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
-    config.name = targetName;
-    config.device = device;
-    config.buildPreset = config.buildPreset || 'debug';
-    config.openocdTarget = preset?.openocdTarget || (device.startsWith('STM32F4') ? 'target/stm32f4x.cfg' : 'target/stm32f1x.cfg');
-    config.debugConfig = `DAPLink: ${device}`;
-    if (preset) {
-        config.memory = { flash: preset.flash, ram: preset.ram };
-        if (preset.svdFile) {
-            config.svdFile = preset.svdFile;
-        }
-    }
-    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
+    const preset = findTarget(device, getAvailableTargets(root));
     fs.mkdirSync(path.join(root, '.vscode'), { recursive: true });
     fs.writeFileSync(path.join(root, '.vscode', 'keil-import.json'), `${JSON.stringify({
         source: uvprojx,
         targetName,
         device,
+        matchedBsp: preset?.device || null,
         defines,
         includePaths: includes,
         sourceFiles: filePaths
     }, null, 4)}\n`, 'utf8');
+    if (!preset) {
+        vscode.window.showWarningMessage(`Keil 工程信息已提取（${targetName}），但 ${device} 没有匹配 BSP；未生成 stm32.project.json，避免用 F103 模板错误编译。`);
+        return;
+    }
+    const configPath = path.join(root, 'stm32.project.json');
+    const config = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
+    config.name = targetName;
+    config.device = preset.device;
+    config.bsp = preset.bspId || preset.device;
+    config.buildPreset = config.buildPreset || 'debug';
+    config.openocdTarget = preset.openocdTarget;
+    config.debugConfig = `DAPLink: ${preset.device}`;
+    config.memory = { flash: preset.flash, ram: preset.ram };
+    if (preset.svdFile) {
+        config.svdFile = preset.svdFile;
+    }
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
     vscode.window.showInformationMessage(`Keil 工程信息已导入: ${targetName} (${filePaths.length} 个源文件)`);
 }
 
@@ -903,7 +979,10 @@ async function debugProject() {
         return;
     }
     const config = getProjectConfig(root);
-    const elf = path.join(root, 'build', config.buildPreset || 'debug', `${config.name}.elf`);
+    if (!getBuildGuard(root, config)) {
+        return;
+    }
+    const elf = resolveBuildContext(root, config).elf;
     const exists = fs.existsSync(elf);
     const stale = exists && latestSourceMtime(root) > fs.statSync(elf).mtimeMs;
     if (!exists || stale) {
@@ -934,10 +1013,16 @@ async function debugProject() {
     }
     try {
         const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
-        if (config.debugConfig && folder) {
-            const started = await vscode.debug.startDebugging(folder, config.debugConfig);
+        if (folder) {
+            const mode = /RTT/i.test(config.debugConfig || '') ? 'rtt'
+                : /SWO/i.test(config.debugConfig || '') ? 'swo' : 'plain';
+            const debugConfiguration = buildDebugConfiguration(root, config, getToolchain(root), mode);
+            let started = await vscode.debug.startDebugging(folder, debugConfiguration);
+            if (!started && config.debugConfig) {
+                started = await vscode.debug.startDebugging(folder, config.debugConfig);
+            }
             if (!started) {
-                showError(`调试配置启动失败: ${config.debugConfig}`);
+                showError(`调试配置启动失败: ${config.device}`);
             }
         } else {
             await vscode.commands.executeCommand('workbench.action.debug.start');
@@ -1016,10 +1101,15 @@ function activate(context) {
     updateEnvironmentItem();
     sizeTimer = setInterval(() => updateSizeItem(), 5000);
     context.subscriptions.push({ dispose: () => clearInterval(sizeTimer) });
-    context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(updateVisibility));
+    context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        invalidateProjectRoots();
+        updateVisibility();
+    }));
     context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(updateVisibility));
     context.subscriptions.push(vscode.workspace.onDidSaveTextDocument((document) => {
         if (path.basename(document.fileName) === 'stm32.project.json') {
+            invalidateProjectRoots();
+            updateVisibility();
             updateSerialItem();
             updateTargetItem();
             updateSizeItem();

@@ -24,6 +24,8 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
 ## 目录
 
 - `CMakeLists.txt`：源文件、头文件、编译/链接选项
+- `BSP/STM32F103VE/bsp.json`：芯片、内存、OpenOCD、SVD 描述
+- `BSP/STM32F103VE/bsp.cmake`：该芯片的编译参数、启动文件、外设库、链接脚本
 - `CMakePresets.json`：`debug` / `release` 两套配置
 - `cmake/arm-none-eabi.cmake`：ARM GCC 交叉编译工具链
 - `ld/STM32F103VE_FLASH.ld`：512KB Flash / 64KB RAM 链接脚本
@@ -44,7 +46,7 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
 - 多工程时显示工程切换按钮
 
 资源管理器标题栏和 C/C++ 编辑器标题栏也提供 `Build` / `Flash` 按钮。
-扩展安装包：`D:\vs code\tools\stm32-workflow-0.5.0.vsix`
+扩展安装包：`D:\vs code\tools\stm32-workflow-0.7.0.vsix`
 
 串口操作：
 

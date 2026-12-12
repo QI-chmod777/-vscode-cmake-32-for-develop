@@ -6,10 +6,10 @@
                                "type":  "cortex-debug",
                                "request":  "launch",
                                "servertype":  "openocd",
-                               "serverpath":  "D:/vs code/tools/openocd/bin/openocd.exe",
-                               "armToolchainPath":  "D:/vs code/tools/gcc-arm-none-eabi/bin",
+                               "serverpath":  "${config:stm32Workflow.toolsRoot}/openocd/bin/openocd.exe",
+                               "armToolchainPath":  "${config:stm32Workflow.toolsRoot}/gcc-arm-none-eabi/bin",
                                "searchDir":  [
-                                                 "D:/vs code/tools/openocd/openocd/scripts"
+                                                 "${config:stm32Workflow.toolsRoot}/openocd/openocd/scripts"
                                              ],
                                "cwd":  "${workspaceFolder}",
                                "executable":  "${workspaceFolder}/build/debug/stm32f103_can.elf",
@@ -32,10 +32,10 @@
                                "type":  "cortex-debug",
                                "request":  "launch",
                                "servertype":  "openocd",
-                               "serverpath":  "D:/vs code/tools/openocd/bin/openocd.exe",
-                               "armToolchainPath":  "D:/vs code/tools/gcc-arm-none-eabi/bin",
+                               "serverpath":  "${config:stm32Workflow.toolsRoot}/openocd/bin/openocd.exe",
+                               "armToolchainPath":  "${config:stm32Workflow.toolsRoot}/gcc-arm-none-eabi/bin",
                                "searchDir":  [
-                                                 "D:/vs code/tools/openocd/openocd/scripts"
+                                                 "${config:stm32Workflow.toolsRoot}/openocd/openocd/scripts"
                                              ],
                                "cwd":  "${workspaceFolder}",
                                "executable":  "${workspaceFolder}/build/debug/stm32f103_can.elf",
@@ -68,10 +68,10 @@
                                "type":  "cortex-debug",
                                "request":  "launch",
                                "servertype":  "openocd",
-                               "serverpath":  "D:/vs code/tools/openocd/bin/openocd.exe",
-                               "armToolchainPath":  "D:/vs code/tools/gcc-arm-none-eabi/bin",
+                               "serverpath":  "${config:stm32Workflow.toolsRoot}/openocd/bin/openocd.exe",
+                               "armToolchainPath":  "${config:stm32Workflow.toolsRoot}/gcc-arm-none-eabi/bin",
                                "searchDir":  [
-                                                 "D:/vs code/tools/openocd/openocd/scripts"
+                                                 "${config:stm32Workflow.toolsRoot}/openocd/openocd/scripts"
                                              ],
                                "cwd":  "${workspaceFolder}",
                                "executable":  "${workspaceFolder}/build/debug/stm32f103_can.elf",

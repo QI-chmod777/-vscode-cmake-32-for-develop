@@ -20,7 +20,7 @@ $openocdScripts = Join-Path $toolsRoot 'openocd\openocd\scripts'
 $config = [ordered]@{
     name          = Split-Path -Leaf $ProjectRoot
     buildPreset   = 'debug'
-    openocdTarget = 'target/stm32f1x.cfg'
+    openocdTarget = ''
 }
 
 $configPath = Join-Path $ProjectRoot 'stm32.project.json'
@@ -45,17 +45,41 @@ if ($loaded -and -not ($loaded.PSObject.Properties.Name -contains 'name')) {
     }
 }
 
-if (-not $config.openocdTarget -or $config.openocdTarget -eq '') {
-    $config.openocdTarget = if ($config.device -match '^STM32F4') { 'target/stm32f4x.cfg' } else { 'target/stm32f1x.cfg' }
-}
-if ($config.device -match '^STM32F4' -and $config.openocdTarget -match 'stm32f1x') {
-    throw "OpenOCD target $($config.openocdTarget) does not match device $($config.device)"
-}
-
-$buildDir = Join-Path $ProjectRoot ("build/" + $config.buildPreset)
-$elf = Join-Path $buildDir ($config.name + '.elf')
-if ($ProjectRoot.Length -gt 160 -or $buildDir.Length -gt 200) {
-    throw "Project path is too long for CMake/Ninja: $ProjectRoot (build: $buildDir). Move the project to a shorter path."
+function Get-BuildContext {
+    $preset = [string]$config.buildPreset
+    $mode = if ($config.buildDirectoryMode) { ([string]$config.buildDirectoryMode).ToLowerInvariant() } else { 'auto' }
+    $external = $false
+    if ($mode -eq 'external') {
+        $external = $true
+    }
+    elseif ($mode -eq 'auto') {
+        $threshold = if ($config.externalBuildPathThreshold) { [int]$config.externalBuildPathThreshold } else { 120 }
+        $external = ([System.IO.Path]::GetFullPath($ProjectRoot).Length -gt $threshold)
+    }
+    if ($external) {
+        $externalRoot = [string]$config.externalBuildRoot
+        if (-not $externalRoot) {
+            throw 'externalBuildRoot is required when buildDirectoryMode is external (or when auto selects it)'
+        }
+        $key = [System.IO.Path]::GetFullPath($ProjectRoot).ToLowerInvariant() + '|' + ([string]$config.device).ToUpperInvariant()
+        $sha1 = [System.Security.Cryptography.SHA1]::Create()
+        try {
+            $hashBytes = $sha1.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($key))
+        }
+        finally {
+            $sha1.Dispose()
+        }
+        $hash = -join ($hashBytes[0..3] | ForEach-Object { $_.ToString('x2') })
+        $directory = Join-Path (Join-Path $externalRoot $hash) $preset
+    }
+    else {
+        $directory = Join-Path $ProjectRoot ("build/" + $preset)
+    }
+    return [pscustomobject]@{
+        directory = $directory
+        elf       = Join-Path $directory ($config.name + '.elf')
+        external  = $external
+    }
 }
 
 function Assert-Tool([string]$Path, [string]$Name) {
@@ -73,19 +97,55 @@ function ConvertTo-BoolConfig($Value, [bool]$Default) {
     throw "Expected boolean configuration value, got: $Value"
 }
 
+function Assert-BuildPath([object]$Build) {
+    if ($Build.directory.Length -gt 200) {
+        throw "Build directory path is too long for CMake/Ninja: $($Build.directory). Use buildDirectoryMode=external with a short externalBuildRoot."
+    }
+}
+
+function Get-OpenOcdTarget {
+    $target = [string]$config.openocdTarget
+    if (-not $target) {
+        if ($config.device -match '^STM32F1') {
+            $target = 'target/stm32f1x.cfg'
+        }
+        elseif ($config.device -match '^STM32F4') {
+            $target = 'target/stm32f4x.cfg'
+        }
+        else {
+            throw "No OpenOCD target configured for device '$($config.device)'; add openocdTarget to stm32.project.json"
+        }
+    }
+    if ($config.device -match '^STM32F1' -and $target -match 'stm32f4x') {
+        throw "OpenOCD target $target does not match device $($config.device)"
+    }
+    if ($config.device -match '^STM32F4' -and $target -match 'stm32f1x') {
+        throw "OpenOCD target $target does not match device $($config.device)"
+    }
+    return $target
+}
+
 function Invoke-Build {
+    $build = Get-BuildContext
+    $buildDir = $build.directory
+    Assert-BuildPath $build
+    if ($config.device -and $config.device -notmatch '^STM32F[14]') {
+        throw "Unsupported target '$($config.device)'; only STM32F1/STM32F4 BSPs are available in this version"
+    }
     Assert-Tool $cmake 'CMake'
     Assert-Tool (Join-Path $toolsRoot 'ninja\ninja.exe') 'Ninja'
     Assert-Tool (Join-Path $toolsRoot 'gcc-arm-none-eabi\bin\arm-none-eabi-gcc.exe') 'ARM GCC'
     Assert-Tool (Join-Path $toolsRoot 'gcc-arm-none-eabi\bin\arm-none-eabi-size.exe') 'ARM size'
     Push-Location $ProjectRoot
     try {
-        Write-Host "==> cmake --preset $($config.buildPreset)"
-        & $cmake --preset $config.buildPreset
+        $configureArgs = @('--preset', $config.buildPreset, '-B', $buildDir)
+        if ($config.bsp) { $configureArgs += "-DBSP_ID=$($config.bsp)" }
+        Write-Host "==> cmake $($configureArgs -join ' ')"
+        & $cmake @configureArgs
         if ($LASTEXITCODE -ne 0) { throw "CMake configure failed ($LASTEXITCODE)" }
 
-        Write-Host "==> cmake --build --preset $($config.buildPreset)"
-        & $cmake --build --preset $config.buildPreset --parallel
+        Write-Host "==> cmake --build $buildDir"
+        & $cmake --build $buildDir --parallel
         if ($LASTEXITCODE -ne 0) { throw "CMake build failed ($LASTEXITCODE)" }
     }
     finally {
@@ -203,10 +263,13 @@ function Invoke-Serial {
 }
 
 function Invoke-Flash {
+    $build = Get-BuildContext
+    $elf = $build.elf
     Assert-Tool $openocd 'OpenOCD'
     if (-not (Test-Path -LiteralPath $elf)) {
         throw "ELF not found: $elf"
     }
+    $openocdTarget = Get-OpenOcdTarget
 
     $flashConfig = $config.flash
     $probe = if ($flashConfig -and $flashConfig.probe) { [string]$flashConfig.probe } else { 'cmsis-dap' }
@@ -252,7 +315,7 @@ function Invoke-Flash {
         '-s', $openocdScripts,
         '-f', $interfaceConfig,
         '-c', "transport select $transport",
-        '-f', $config.openocdTarget,
+        '-f', $openocdTarget,
         '-c', "adapter speed $speed"
     )
     if ($resetConfig) {
@@ -272,6 +335,8 @@ try {
             Invoke-Build
         }
         'clean' {
+            $build = Get-BuildContext
+            $buildDir = $build.directory
             if (-not (Test-Path -LiteralPath (Join-Path $buildDir 'CMakeCache.txt'))) {
                 Write-Host 'No configured build directory; nothing to clean.'
                 exit 0
@@ -279,8 +344,8 @@ try {
             Assert-Tool $cmake 'CMake'
             Push-Location $ProjectRoot
             try {
-                Write-Host "==> cmake --build --preset $($config.buildPreset) --target clean"
-                & $cmake --build --preset $config.buildPreset --target clean
+                Write-Host "==> cmake --build $buildDir --target clean"
+                & $cmake --build $buildDir --target clean
                 if ($LASTEXITCODE -ne 0) { throw "CMake clean failed ($LASTEXITCODE)" }
             }
             finally {

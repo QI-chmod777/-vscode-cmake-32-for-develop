@@ -5,13 +5,14 @@
 包含：
 
 - `develop32` VS Code Profile 的设置和扩展清单
-- 本地扩展 `local.stm32-workflow` v0.5.0（Build / Flash / Clean / Debug / Serial / Target / Size）
+- 本地扩展 `local.stm32-workflow` v0.7.0（Build / Flash / Clean / Debug / Serial / Target / Size）
 - 统一 PowerShell 工作流脚本（编译、烧录、清理、串口监视）
-- STM32F103VET6 标准外设库 CMake 工程模板
+- STM32F103VET6 标准外设库 CMake 工程模板（BSP 目录管理芯片参数）
 - DAPLink + OpenOCD 烧录/调试配置
 - SVD 外设寄存器查看、RTT/SWO 调试配置（硬件 halt 未通过前仅作配置）
 - Flash/RAM 使用率、Target/Probe 选择
-- 多工程切换、CH340/DAPLink VID/PID 识别
+- 统一工具链解析、动态调试配置、外部短路径构建目录
+- 单根工作区多工程自动发现、CH340/DAPLink VID/PID 识别
 - 模板新建工程、Keil `.uvprojx` 信息导入
 - 中文安装、配置和排错教程
 
@@ -55,7 +56,7 @@ $env:STM32_TOOLS_ROOT = 'D:\your-tools'
 powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 ```
 
-脚本会把 `packages\stm32-workflow-0.5.0.vsix` 安装到 `develop32` Profile。
+脚本会把 `packages\stm32-workflow-0.7.0.vsix` 安装到 `develop32` Profile。
 
 主要扩展：
 
@@ -110,8 +111,11 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 ```json
 {
     "name": "stm32f103_can",
+    "bsp": "STM32F103VE",
     "device": "STM32F103VE",
     "buildPreset": "debug",
+    "buildDirectoryMode": "auto",
+    "externalBuildRoot": "",
     "openocdTarget": "target/stm32f1x.cfg",
     "debugConfig": "DAPLink: STM32F103VE",
     "serial": {
@@ -133,10 +137,14 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 ```
 
 - `name`：CMake target 名称，也是 ELF 文件名
+- `bsp`：`BSP/<id>/` 目录名；有 BSP 目录时只允许选择已存在的 BSP，避免误用 F103 参数
 - `buildPreset`：`CMakePresets.json` 中的 preset
+- `buildDirectoryMode`：`local` / `external` / `auto`；`auto` 在工程路径过长时使用外部构建目录
+- `externalBuildRoot`：外部构建目录根，例如 `D:/b`；`external` 或长路径 `auto` 时必须填写
 - `openocdTarget`：OpenOCD target 配置
 - `serial`：串口选择、行尾、时间戳、自动重连
 - `flash`：探针、传输方式、速率、校验和复位
+- `toolsRoot`：可选，优先级高于环境变量和 VS Code 设置
 
 ## 目录结构
 
@@ -152,7 +160,7 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 │  └─ extensions.txt           # 扩展列表
 ├─ extension/                  # 本地扩展源码
 ├─ packages/
-│  └─ stm32-workflow-0.5.0.vsix
+│  └─ stm32-workflow-0.7.0.vsix
 ├─ scripts/
 │  ├─ stm32-workflow.ps1       # Build/Flash/Clean/Serial 脚本
 │  ├─ install-extension.ps1
@@ -161,6 +169,8 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 │  └─ env.example.ps1
 └─ templates/
    └─ stm32f103_can/           # F103 标准库 CMake 工程模板
+      └─ BSP/
+         └─ STM32F103VE/      # 芯片描述和 CMake 片段
 ```
 
 ## 文档
@@ -174,5 +184,6 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 
 - 本配置在 Windows 10/11 上验证。
 - F103 模板使用 STM32F10x 标准外设库、`STM32F10X_HD`、`USE_STDPERIPH_DRIVER`。
-- F407/CW32/GD32 等芯片需要按芯片替换启动文件、链接脚本、宏定义和 OpenOCD/pyOCD 配置；本仓库的构建/串口框架可以复用，但不能直接套用 F103 参数。
+- 芯片相关参数已下沉到 `templates/stm32f103_can/BSP/<id>/`；新增同系列芯片优先复制 BSP 目录，不要把芯片参数写回扩展源码。
+- F407/CW32/GD32 等芯片需要按芯片提供独立 BSP（启动文件、链接脚本、宏定义、OpenOCD/pyOCD 配置）；当前仓库只内置 F103VE BSP，不能直接套用。
 - DAPLink 的 NRST 必须接到目标板，本板 OpenOCD 使用 `reset_config srst_only srst_nogate connect_assert_srst`。

@@ -3,7 +3,7 @@
   "configurePresets": [
     {
       "name": "debug",
-      "displayName": "Debug (DAPLink / STM32F103VE)",
+      "displayName": "Debug (BSP)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/debug",
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
@@ -14,7 +14,7 @@
     },
     {
       "name": "release",
-      "displayName": "Release (DAPLink / STM32F103VE)",
+      "displayName": "Release (BSP)",
       "inherits": "debug",
       "binaryDir": "${sourceDir}/build/release",
       "cacheVariables": {
