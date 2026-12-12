@@ -5,10 +5,14 @@
 包含：
 
 - `develop32` VS Code Profile 的设置和扩展清单
-- 本地扩展 `local.stm32-workflow` v0.4.0（Build / Flash / Clean / Debug / Serial）
+- 本地扩展 `local.stm32-workflow` v0.5.0（Build / Flash / Clean / Debug / Serial / Target / Size）
 - 统一 PowerShell 工作流脚本（编译、烧录、清理、串口监视）
 - STM32F103VET6 标准外设库 CMake 工程模板
 - DAPLink + OpenOCD 烧录/调试配置
+- SVD 外设寄存器查看、RTT/SWO 调试配置
+- Flash/RAM 使用率、Target/Probe 选择
+- 多工程切换、CH340/DAPLink VID/PID 识别
+- 模板新建工程、Keil `.uvprojx` 信息导入
 - 中文安装、配置和排错教程
 
 > 仓库不包含 CMake、Ninja、ARM GCC、OpenOCD 的二进制包，也不包含构建产物和任何 API Key。工具链请按教程安装到本地目录。
@@ -51,7 +55,7 @@ $env:STM32_TOOLS_ROOT = 'D:\your-tools'
 powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 ```
 
-脚本会把 `packages\stm32-workflow-0.4.0.vsix` 安装到 `develop32` Profile。
+脚本会把 `packages\stm32-workflow-0.5.0.vsix` 安装到 `develop32` Profile。
 
 主要扩展：
 
@@ -94,8 +98,10 @@ Profile 的关键设置：
 状态栏顺序：
 
 ```text
-Build  Flash  Clean  Debug  🔌 COM3
+Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.7%
 ```
+
+有多个工程时还会显示工程切换项。
 
 ### 5. 工程配置
 
@@ -145,7 +151,7 @@ Build  Flash  Clean  Debug  🔌 COM3
 │  └─ extensions.txt           # 扩展列表
 ├─ extension/                  # 本地扩展源码
 ├─ packages/
-│  └─ stm32-workflow-0.4.0.vsix
+│  └─ stm32-workflow-0.5.0.vsix
 ├─ scripts/
 │  ├─ stm32-workflow.ps1       # Build/Flash/Clean/Serial 脚本
 │  ├─ install-extension.ps1

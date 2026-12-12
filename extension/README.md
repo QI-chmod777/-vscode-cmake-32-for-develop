@@ -1,6 +1,6 @@
 # STM32 Workflow 扩展源码
 
-版本：`0.4.0`
+版本：`0.5.0`
 
 ## 文件
 
@@ -21,6 +21,11 @@ Build  Flash  Clean  Debug  🔌 Select Port
 - 烧录探针/传输方式/速率/校验/复位配置
 - 工具链环境检查（缺工具时状态栏警告）
 - Debug 前检查 ELF，必要时自动编译
+- Flash/RAM 使用率状态（`arm-none-eabi-size`）
+- Target / Probe 快速选择
+- 多工程切换
+- 从模板新建工程、导入 Keil `.uvprojx` 信息
+- SVD 外设文件入口、RTT/SWO 调试配置
 
 ## 构建 VSIX
 
@@ -30,7 +35,7 @@ Build  Flash  Clean  Debug  🔌 Select Port
 powershell -ExecutionPolicy Bypass -File .\scripts\build-extension.ps1
 ```
 
-或者使用已有的 `packages/stm32-workflow-0.4.0.vsix`。
+或者使用已有的 `packages/stm32-workflow-0.5.0.vsix`。
 
 ## 脚本路径
 

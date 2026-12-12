@@ -104,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 或者手动安装：
 
 ```powershell
-code --profile develop32 --install-extension .\packages\stm32-workflow-0.4.0.vsix --force
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.5.0.vsix --force
 ```
 
 还需要安装：
@@ -242,6 +242,31 @@ program <elf> verify reset exit
 
 如果 ELF 不存在或比源文件旧，扩展会提示并可以在调试前自动执行 `Build`。
 
+### 3.4.1 SVD 外设寄存器
+
+模板包含：
+
+```text
+Doc/STM32F103xx.svd
+```
+
+主 Debug 配置已加入：
+
+```json
+"svdFile": "${workspaceFolder}/Doc/STM32F103xx.svd"
+```
+
+调试后打开 `XPERIPHERALS` 视图即可查看外设寄存器。安装的 `mcu-debug.peripheral-viewer` 扩展负责显示。
+
+### 3.4.2 RTT / SWO
+
+`launch.json` 额外提供：
+
+- `DAPLink: STM32F103VE (RTT)`
+- `DAPLink: STM32F103VE (SWO)`
+
+RTT 需要目标固件集成 SEGGER RTT；SWO 需要固件打开 ITM/SWO 输出，并且探针支持 SWO。没有相应固件时，普通 Debug 配置仍可正常使用。
+
 ### 3.5 串口
 
 点击状态栏 `Select Port`：
@@ -282,6 +307,45 @@ powershell -ExecutionPolicy Bypass -File .\scripts\stm32-workflow.ps1 `
 STM32: 检查工具链环境
 ```
 
+## 3.7 目标、探针与多工程
+
+状态栏 `$(chip)` 项可以切换：
+
+- 目标芯片：STM32F103VE / STM32F103C8 / STM32F407VE / STM32F407VG
+- 烧录探针：CMSIS-DAP / ST-Link / J-Link
+
+有多个 `stm32.project.json` 工程时，状态栏会显示工程切换按钮。
+
+## 3.8 从模板新建工程
+
+命令：
+
+```text
+STM32: 从模板新建工程
+```
+
+在设置中指定模板目录，或运行时选择目录：
+
+```json
+"stm32Workflow.templatePath": "D:/path/to/templates/stm32f103_can"
+```
+
+## 3.9 导入 Keil 工程信息
+
+命令：
+
+```text
+STM32: 导入 Keil 工程信息
+```
+
+选择一个 `.uvprojx` 和目标目录后，会：
+
+- 读取 `Device`、`TargetName`、宏定义、Include 路径和源文件列表
+- 写入 `stm32.project.json`
+- 写入 `.vscode/keil-import.json` 作为后续 CMake 迁移的清单
+
+注意：导入不会自动生成完整的 CMakeLists；需要按工程的实际库结构和启动文件补齐。
+
 ## 4. 工作流脚本
 
 脚本位置：
@@ -303,7 +367,7 @@ serial  打开串口监视器
 
 ## 5. 本地扩展
 
-源码在 `extension/`，安装包在 `packages/stm32-workflow-0.4.0.vsix`。
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.5.0.vsix`。
 
 状态栏提供：
 

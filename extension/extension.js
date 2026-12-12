@@ -7,14 +7,38 @@ const SCRIPT = process.env.STM32_WORKFLOW_SCRIPT || 'D:\\vs code\\tools\\stm32-w
 const DEFAULT_BAUD = 115200;
 const SOURCE_EXTENSIONS = /\.(c|h|cpp|hpp|s|S)$/;
 const SOURCE_FILES = new Set(['CMakeLists.txt', 'CMakePresets.json']);
+const TARGETS = [
+    { device: 'STM32F103VE', openocdTarget: 'target/stm32f1x.cfg', flash: 524288, ram: 65536, svdFile: 'Doc/STM32F103xx.svd' },
+    { device: 'STM32F103C8', openocdTarget: 'target/stm32f1x.cfg', flash: 65536, ram: 20480, svdFile: 'Doc/STM32F103xx.svd' },
+    { device: 'STM32F407VE', openocdTarget: 'target/stm32f4x.cfg', flash: 524288, ram: 131072, svdFile: 'Doc/STM32F407xx.svd' },
+    { device: 'STM32F407VG', openocdTarget: 'target/stm32f4x.cfg', flash: 1048576, ram: 196608, svdFile: 'Doc/STM32F407xx.svd' }
+];
 
 let terminal;
 let serialTerminal;
 let outputChannel;
 let environmentItem;
+let projectItem;
+let targetItem;
+let sizeItem;
+let sizeTimer;
+let selectedProjectRoot;
+let extensionContext;
 const items = [];
 
+function getProjectFolders() {
+    return (vscode.workspace.workspaceFolders || []).filter((folder) => {
+        const root = folder.uri.fsPath;
+        return fs.existsSync(path.join(root, 'stm32.project.json')) ||
+            fs.existsSync(path.join(root, 'CMakeLists.txt'));
+    });
+}
+
 function getProjectRoot() {
+    if (selectedProjectRoot && fs.existsSync(selectedProjectRoot)) {
+        return selectedProjectRoot;
+    }
+
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor) {
         const activeFolder = vscode.workspace.getWorkspaceFolder(activeEditor.document.uri);
@@ -23,13 +47,8 @@ function getProjectRoot() {
         }
     }
 
-    const folders = vscode.workspace.workspaceFolders || [];
-    const projectFolder = folders.find((folder) => {
-        const root = folder.uri.fsPath;
-        return fs.existsSync(path.join(root, 'stm32.project.json')) ||
-            fs.existsSync(path.join(root, 'CMakeLists.txt'));
-    });
-    return (projectFolder || folders[0]) ? (projectFolder || folders[0]).uri.fsPath : undefined;
+    const folders = getProjectFolders();
+    return folders[0] ? folders[0].uri.fsPath : undefined;
 }
 
 function getProjectConfig(root) {
@@ -106,8 +125,13 @@ function listSerialPorts() {
         '  $dev = Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -like "*($port)*" } | Select-Object -First 1',
         '  $devName = ""',
         '  $vendor = ""',
-        '  if ($dev) { $devName = $dev.Name; $vendor = $dev.Manufacturer }',
-        '  $result += [pscustomobject]@{ port = $port; description = $devName; manufacturer = $vendor }',
+        '  $pnpId = ""',
+        '  $vid = ""',
+        '  $productId = ""',
+        '  if ($dev) { $devName = $dev.Name; $vendor = $dev.Manufacturer; $pnpId = $dev.PNPDeviceID }',
+        '  if ($pnpId -match "VID_([0-9A-Fa-f]{4})") { $vid = $matches[1].ToUpper() }',
+        '  if ($pnpId -match "PID_([0-9A-Fa-f]{4})") { $productId = $matches[1].ToUpper() }',
+        '  $result += [pscustomobject]@{ port = $port; description = $devName; manufacturer = $vendor; vid = $vid; pid = $productId }',
         '}',
         '$result | ConvertTo-Json -Compress'
     ].join('; ');
@@ -149,6 +173,18 @@ function updateSerialItem() {
     item.show();
 }
 
+function getPortTag(entry) {
+    const vid = (entry.vid || '').toUpperCase();
+    const description = (entry.description || '').toUpperCase();
+    if (vid === '1A86' || /CH340|CH341/.test(description)) {
+        return 'CH340';
+    }
+    if (vid === '0D28' || /CMSIS-DAP|DAPLINK/.test(description)) {
+        return 'DAPLink';
+    }
+    return '';
+}
+
 async function selectSerialPort() {
     const root = getProjectRoot();
     if (!root) {
@@ -159,11 +195,20 @@ async function selectSerialPort() {
     const config = getProjectConfig(root);
     const current = config.serial?.port;
     const ports = await listSerialPorts();
-    const choices = ports.map((entry) => ({
-        label: entry.port,
-        description: [entry.description, entry.manufacturer].filter(Boolean).join(' · '),
-        picked: entry.port === current
-    }));
+    ports.sort((left, right) => {
+        const leftTag = getPortTag(left) === 'CH340' ? 0 : getPortTag(left) === 'DAPLink' ? 1 : 2;
+        const rightTag = getPortTag(right) === 'CH340' ? 0 : getPortTag(right) === 'DAPLink' ? 1 : 2;
+        return leftTag - rightTag;
+    });
+    const choices = ports.map((entry) => {
+        const tag = getPortTag(entry);
+        return {
+            label: entry.port,
+            description: [tag, entry.description, entry.manufacturer].filter(Boolean).join(' · '),
+            detail: [entry.vid && `VID ${entry.vid}`, entry.pid && `PID ${entry.pid}`].filter(Boolean).join(' '),
+            picked: entry.port === current
+        };
+    });
 
     choices.push({ label: '$(refresh) 重新扫描', description: '刷新串口列表' });
     if (choices.length === 1) {
@@ -355,6 +400,355 @@ function checkEnvironment() {
     updateEnvironmentItem();
 }
 
+function getTargetPreset(config) {
+    return TARGETS.find((target) => target.device === config.device);
+}
+
+function getMemory(config) {
+    const preset = getTargetPreset(config);
+    return {
+        flash: Number(config.memory?.flash || preset?.flash || 524288),
+        ram: Number(config.memory?.ram || preset?.ram || 65536)
+    };
+}
+
+function updateTargetItem() {
+    if (!targetItem) {
+        return;
+    }
+    const root = getProjectRoot();
+    if (!root) {
+        targetItem.hide();
+        return;
+    }
+    const config = getProjectConfig(root);
+    const probe = config.flash?.probe || 'cmsis-dap';
+    targetItem.text = `$(chip) ${config.device || 'Unknown'} · ${probe}`;
+    targetItem.tooltip = `STM32 目标: ${config.device || 'Unknown'}\n烧录探针: ${probe}\nOpenOCD: ${config.openocdTarget || '未配置'}`;
+    targetItem.show();
+}
+
+async function selectTarget() {
+    const root = getProjectRoot();
+    if (!root) {
+        showError('请先打开 STM32 项目文件夹');
+        return;
+    }
+    const config = getProjectConfig(root);
+    const choices = TARGETS.map((target) => ({
+        label: target.device,
+        description: `${Math.round(target.flash / 1024)} KB Flash / ${Math.round(target.ram / 1024)} KB RAM · ${target.openocdTarget}`,
+        target
+    }));
+    choices.push({ label: '$(edit) 手动输入型号', description: '只修改 device 字段', custom: true });
+    const picked = await vscode.window.showQuickPick(choices, { placeHolder: '选择 STM32 目标' });
+    if (!picked) {
+        return;
+    }
+    if (picked.custom) {
+        const device = await vscode.window.showInputBox({ prompt: 'STM32 型号', value: config.device || 'STM32F103VE' });
+        if (!device) {
+            return;
+        }
+        config.device = device;
+        config.debugConfig = `DAPLink: ${device}`;
+    } else {
+        config.device = picked.target.device;
+        config.openocdTarget = picked.target.openocdTarget;
+        config.memory = { flash: picked.target.flash, ram: picked.target.ram };
+        config.debugConfig = `DAPLink: ${picked.target.device}`;
+        if (picked.target.svdFile) {
+            config.svdFile = picked.target.svdFile;
+        }
+    }
+    saveProjectConfig(root, config);
+    updateTargetItem();
+    vscode.window.showInformationMessage(`STM32 目标: ${config.device}`);
+}
+
+async function selectProbe() {
+    const root = getProjectRoot();
+    if (!root) {
+        showError('请先打开 STM32 项目文件夹');
+        return;
+    }
+    const config = getProjectConfig(root);
+    const picked = await vscode.window.showQuickPick([
+        { label: 'CMSIS-DAP', value: 'cmsis-dap', description: 'DAPLink / CMSIS-DAP' },
+        { label: 'ST-Link', value: 'stlink', description: 'ST-Link V2/V3' },
+        { label: 'J-Link', value: 'jlink', description: 'SEGGER J-Link' }
+    ], { placeHolder: '选择烧录探针' });
+    if (!picked) {
+        return;
+    }
+    config.flash = { ...(config.flash || {}), probe: picked.value };
+    saveProjectConfig(root, config);
+    updateTargetItem();
+    vscode.window.showInformationMessage(`烧录探针: ${picked.label}`);
+}
+
+async function targetMenu() {
+    const root = getProjectRoot();
+    if (!root) {
+        showError('请先打开 STM32 项目文件夹');
+        return;
+    }
+    const config = getProjectConfig(root);
+    const picked = await vscode.window.showQuickPick([
+        { label: '$(chip) 选择目标', description: config.device || '未选择', action: 'target' },
+        { label: '$(debug) 选择烧录探针', description: config.flash?.probe || 'cmsis-dap', action: 'probe' },
+        { label: '$(book) 打开 SVD 外设文件', description: config.svdFile || 'Doc/STM32F103xx.svd', action: 'svd' }
+    ], { placeHolder: 'STM32 目标 / 探针' });
+    if (!picked) {
+        return;
+    }
+    if (picked.action === 'target') {
+        await selectTarget();
+    } else if (picked.action === 'probe') {
+        await selectProbe();
+    } else {
+        openSvd();
+    }
+}
+
+function openSvd() {
+    const root = getProjectRoot();
+    if (!root) {
+        showError('请先打开 STM32 项目文件夹');
+        return;
+    }
+    const config = getProjectConfig(root);
+    const relative = config.svdFile || 'Doc/STM32F103xx.svd';
+    const svd = path.isAbsolute(relative) ? relative : path.join(root, relative);
+    if (!fs.existsSync(svd)) {
+        showError(`SVD 文件不存在: ${svd}`);
+        return;
+    }
+    vscode.commands.executeCommand('vscode.open', vscode.Uri.file(svd));
+}
+
+async function selectProject() {
+    const folders = getProjectFolders();
+    if (folders.length === 0) {
+        showError('没有找到 STM32 工程');
+        return;
+    }
+    const picked = await vscode.window.showQuickPick(
+        folders.map((folder) => ({
+            label: path.basename(folder.uri.fsPath),
+            description: folder.uri.fsPath,
+            root: folder.uri.fsPath
+        })),
+        { placeHolder: '选择当前 STM32 工程' }
+    );
+    if (!picked) {
+        return;
+    }
+    selectedProjectRoot = picked.root;
+    if (extensionContext) {
+        extensionContext.workspaceState.update('stm32.selectedProjectRoot', selectedProjectRoot);
+    }
+    updateVisibility();
+    updateProjectItem();
+    updateTargetItem();
+    updateSizeItem();
+}
+
+function updateProjectItem() {
+    if (!projectItem) {
+        return;
+    }
+    const folders = getProjectFolders();
+    if (folders.length <= 1) {
+        projectItem.hide();
+        return;
+    }
+    const root = getProjectRoot();
+    projectItem.text = `$(folder) ${root ? path.basename(root) : 'Select Project'}`;
+    projectItem.tooltip = '切换当前 STM32 工程';
+    projectItem.show();
+}
+
+function readSize(root, config) {
+    return new Promise((resolve, reject) => {
+        const elf = path.join(root, 'build', config.buildPreset || 'debug', `${config.name}.elf`);
+        if (!fs.existsSync(elf)) {
+            reject(new Error(`ELF not found: ${elf}`));
+            return;
+        }
+        const sizeTool = path.join(getToolsRoot(), 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-size.exe');
+        if (!fs.existsSync(sizeTool)) {
+            reject(new Error(`size tool not found: ${sizeTool}`));
+            return;
+        }
+        execFile(sizeTool, ['-B', elf], { timeout: 5000, windowsHide: true }, (error, stdout) => {
+            if (error) {
+                reject(error);
+                return;
+            }
+            const line = (stdout || '').split(/\r?\n/).find((item) => /^\s*\d+\s+\d+\s+\d+/.test(item));
+            const fields = line ? line.trim().split(/\s+/).map(Number) : [];
+            if (fields.length < 3) {
+                reject(new Error(`unexpected size output: ${stdout}`));
+                return;
+            }
+            const memory = getMemory(config);
+            const flash = fields[0] + fields[1];
+            const ram = fields[1] + fields[2];
+            resolve({
+                text: fields[0],
+                data: fields[1],
+                bss: fields[2],
+                flash,
+                ram,
+                memory,
+                flashPct: (flash / memory.flash) * 100,
+                ramPct: (ram / memory.ram) * 100
+            });
+        });
+    });
+}
+
+async function updateSizeItem() {
+    if (!sizeItem) {
+        return;
+    }
+    const root = getProjectRoot();
+    if (!root) {
+        sizeItem.hide();
+        return;
+    }
+    try {
+        const data = await readSize(root, getProjectConfig(root));
+        sizeItem.text = `$(dashboard) ${data.flashPct.toFixed(1)}% / ${data.ramPct.toFixed(1)}%`;
+        sizeItem.tooltip = `Flash: ${data.flash} / ${data.memory.flash} B (${data.flashPct.toFixed(2)}%)\nRAM: ${data.ram} / ${data.memory.ram} B (${data.ramPct.toFixed(2)}%)`;
+        sizeItem.show();
+    } catch {
+        sizeItem.hide();
+    }
+}
+
+async function showSize() {
+    if (!outputChannel) {
+        return;
+    }
+    const root = getProjectRoot();
+    if (!root) {
+        showError('请先打开 STM32 项目文件夹');
+        return;
+    }
+    outputChannel.clear();
+    outputChannel.appendLine('STM32 Flash/RAM usage');
+    try {
+        const data = await readSize(root, getProjectConfig(root));
+        outputChannel.appendLine(`text: ${data.text} B`);
+        outputChannel.appendLine(`data: ${data.data} B`);
+        outputChannel.appendLine(`bss:  ${data.bss} B`);
+        outputChannel.appendLine(`Flash: ${data.flash} / ${data.memory.flash} B (${data.flashPct.toFixed(2)}%)`);
+        outputChannel.appendLine(`RAM:   ${data.ram} / ${data.memory.ram} B (${data.ramPct.toFixed(2)}%)`);
+    } catch (error) {
+        outputChannel.appendLine(error.message);
+    }
+    outputChannel.show(true);
+    updateSizeItem();
+}
+
+async function newProject() {
+    const configured = vscode.workspace.getConfiguration('stm32Workflow').get('templatePath');
+    let template = configured;
+    if (!template || !fs.existsSync(template)) {
+        const pickedTemplate = await vscode.window.showOpenDialog({
+            canSelectFolders: true,
+            canSelectFiles: false,
+            openLabel: '选择 STM32 模板目录'
+        });
+        if (!pickedTemplate || pickedTemplate.length === 0) {
+            return;
+        }
+        template = pickedTemplate[0].fsPath;
+    }
+
+    const targetParent = await vscode.window.showOpenDialog({
+        canSelectFolders: true,
+        canSelectFiles: false,
+        openLabel: '选择新工程父目录'
+    });
+    if (!targetParent || targetParent.length === 0) {
+        return;
+    }
+    const name = await vscode.window.showInputBox({ prompt: '新工程目录名', value: 'stm32_project' });
+    if (!name) {
+        return;
+    }
+    const destination = path.join(targetParent[0].fsPath, name);
+    if (fs.existsSync(destination)) {
+        showError(`目标已存在: ${destination}`);
+        return;
+    }
+    fs.cpSync(template, destination, { recursive: true });
+    const configPath = path.join(destination, 'stm32.project.json');
+    if (fs.existsSync(configPath)) {
+        const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        config.name = name;
+        fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
+    }
+    vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(destination), { forceNewWindow: true });
+}
+
+async function importKeil() {
+    const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: true,
+        canSelectFolders: false,
+        filters: { Keil: ['uvprojx'] },
+        openLabel: '选择 Keil 工程'
+    });
+    if (!picked || picked.length === 0) {
+        return;
+    }
+    const uvprojx = picked[0].fsPath;
+    const xml = fs.readFileSync(uvprojx, 'utf8');
+    const readTag = (tag) => {
+        const match = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'i'));
+        return match ? match[1].trim() : '';
+    };
+    const device = readTag('Device') || 'STM32F103VE';
+    const targetName = readTag('TargetName') || path.basename(path.dirname(uvprojx));
+    const defines = readTag('Define');
+    const includes = readTag('IncludePath');
+    const filePaths = [...xml.matchAll(/<FilePath[^>]*>([\s\S]*?)<\/FilePath>/gi)].map((match) => match[1].trim());
+    const parent = await vscode.window.showOpenDialog({
+        canSelectFolders: true,
+        canSelectFiles: false,
+        openLabel: '选择导入工程目录'
+    });
+    if (!parent || parent.length === 0) {
+        return;
+    }
+    const root = parent[0].fsPath;
+    const preset = TARGETS.find((target) => target.device === device);
+    const configPath = path.join(root, 'stm32.project.json');
+    const config = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
+    config.name = targetName;
+    config.device = device;
+    config.buildPreset = config.buildPreset || 'debug';
+    config.openocdTarget = preset?.openocdTarget || (device.startsWith('STM32F4') ? 'target/stm32f4x.cfg' : 'target/stm32f1x.cfg');
+    config.debugConfig = `DAPLink: ${device}`;
+    if (preset) {
+        config.memory = { flash: preset.flash, ram: preset.ram };
+    }
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`, 'utf8');
+    fs.mkdirSync(path.join(root, '.vscode'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.vscode', 'keil-import.json'), `${JSON.stringify({
+        source: uvprojx,
+        targetName,
+        device,
+        defines,
+        includePaths: includes,
+        sourceFiles: filePaths
+    }, null, 4)}\n`, 'utf8');
+    vscode.window.showInformationMessage(`Keil 工程信息已导入: ${targetName} (${filePaths.length} 个源文件)`);
+}
+
 function latestSourceMtime(root) {
     let latest = 0;
     const stack = [root];
@@ -433,6 +827,9 @@ function updateVisibility() {
         }
     }
     updateSerialItem();
+    updateProjectItem();
+    updateTargetItem();
+    updateSizeItem();
 }
 
 function createItem(text, tooltip, command, priority) {
@@ -445,6 +842,8 @@ function createItem(text, tooltip, command, priority) {
 }
 
 function activate(context) {
+    extensionContext = context;
+    selectedProjectRoot = context.workspaceState.get('stm32.selectedProjectRoot');
     outputChannel = vscode.window.createOutputChannel('STM32 Workflow');
     context.subscriptions.push(outputChannel);
 
@@ -459,7 +858,15 @@ function activate(context) {
         vscode.commands.registerCommand('stm32Workflow.selectLineEnding', selectLineEnding),
         vscode.commands.registerCommand('stm32Workflow.toggleTimestamp', toggleTimestamp),
         vscode.commands.registerCommand('stm32Workflow.openSerialMonitor', openSerialMonitor),
-        vscode.commands.registerCommand('stm32Workflow.checkEnvironment', checkEnvironment)
+        vscode.commands.registerCommand('stm32Workflow.checkEnvironment', checkEnvironment),
+        vscode.commands.registerCommand('stm32Workflow.selectProject', selectProject),
+        vscode.commands.registerCommand('stm32Workflow.selectTarget', selectTarget),
+        vscode.commands.registerCommand('stm32Workflow.selectProbe', selectProbe),
+        vscode.commands.registerCommand('stm32Workflow.targetMenu', targetMenu),
+        vscode.commands.registerCommand('stm32Workflow.showSize', showSize),
+        vscode.commands.registerCommand('stm32Workflow.openSvd', openSvd),
+        vscode.commands.registerCommand('stm32Workflow.newProject', newProject),
+        vscode.commands.registerCommand('stm32Workflow.importKeil', importKeil)
     );
 
     createItem('$(tools) Build', 'STM32: 编译当前工程', 'stm32Workflow.build', 100);
@@ -467,18 +874,25 @@ function activate(context) {
     createItem('$(trash) Clean', 'STM32: 清理构建目录', 'stm32Workflow.clean', 98);
     createItem('$(debug-alt) Debug', 'STM32: 启动 DAPLink 调试', 'stm32Workflow.debug', 97);
     createItem('$(plug) Select Port', 'STM32: 选择串口', 'stm32Workflow.serial', 96);
+    projectItem = createItem('$(folder) Project', '切换当前 STM32 工程', 'stm32Workflow.selectProject', 95);
+    targetItem = createItem('$(chip) STM32', 'STM32: 选择目标/探针', 'stm32Workflow.targetMenu', 94);
+    sizeItem = createItem('$(dashboard) Size', 'STM32: Flash/RAM 使用率', 'stm32Workflow.showSize', 93);
 
-    environmentItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 95);
+    environmentItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 92);
     environmentItem.command = 'stm32Workflow.checkEnvironment';
     context.subscriptions.push(environmentItem);
 
     updateVisibility();
     updateEnvironmentItem();
+    sizeTimer = setInterval(() => updateSizeItem(), 5000);
+    context.subscriptions.push({ dispose: () => clearInterval(sizeTimer) });
     context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(updateVisibility));
     context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(updateVisibility));
     context.subscriptions.push(vscode.workspace.onDidSaveTextDocument((document) => {
         if (path.basename(document.fileName) === 'stm32.project.json') {
             updateSerialItem();
+            updateTargetItem();
+            updateSizeItem();
         }
     }));
     for (const item of items) {

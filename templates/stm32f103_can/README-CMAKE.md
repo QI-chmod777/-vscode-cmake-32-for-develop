@@ -38,16 +38,25 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
 - `Flash`：编译并烧录
 - `Clean`：清理构建目录
 - `Debug`：启动 DAPLink 调试
-- `Select Port` / `COM3`：选择串口；点击后可选串口、波特率或打开串口监视器
+- `Select Port` / `COM3`：选择串口；点击后可选串口、波特率、行尾、时间戳或打开串口监视器
+- `$(chip)`：选择目标芯片和烧录探针
+- `$(dashboard)`：显示 Flash/RAM 使用率
+- 多工程时显示工程切换按钮
 
 资源管理器标题栏和 C/C++ 编辑器标题栏也提供 `Build` / `Flash` 按钮。
-扩展安装包：`D:\vs code\tools\stm32-workflow-0.4.0.vsix`
+扩展安装包：`D:\vs code\tools\stm32-workflow-0.5.0.vsix`
 
 串口操作：
 
 1. 点击状态栏 `Select Port`，从列表选择串口（显示设备名和厂商）
 2. 再点击同一个按钮，可切换波特率、行尾、时间戳或打开串口监视器
 3. 选择结果保存在当前工程的 `stm32.project.json`，不同工程互不影响
+
+调试配置：
+
+- 主配置包含 `svdFile`，调试后可在 `XPERIPHERALS` 查看外设寄存器
+- `DAPLink: STM32F103VE (RTT)`：需要目标固件集成 SEGGER RTT
+- `DAPLink: STM32F103VE (SWO)`：需要目标固件开启 ITM/SWO
 
 按钮通过 `D:\vs code\tools\stm32-workflow\stm32-workflow.ps1` 执行，目标信息从项目根目录的 `stm32.project.json` 读取：
 
@@ -57,6 +66,11 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
     "buildPreset": "debug",
     "openocdTarget": "target/stm32f1x.cfg",
     "debugConfig": "DAPLink: STM32F103VE",
+    "svdFile": "Doc/STM32F103xx.svd",
+    "memory": {
+        "flash": 524288,
+        "ram": 65536
+    },
     "serial": {
         "port": "",
         "baudRate": 115200,

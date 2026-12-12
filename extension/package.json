@@ -1,8 +1,8 @@
 {
   "name": "stm32-workflow",
   "displayName": "STM32 Workflow",
-  "description": "Build, flash, clean, debug and monitor serial for the current STM32 CMake project.",
-  "version": "0.4.0",
+  "description": "STM32 CMake workflow: build, flash, debug, serial monitor, target/probe selection, size report and project tools.",
+  "version": "0.5.0",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -65,6 +65,38 @@
       {
         "command": "stm32Workflow.checkEnvironment",
         "title": "STM32: 检查工具链环境"
+      },
+      {
+        "command": "stm32Workflow.selectProject",
+        "title": "STM32: 选择当前工程"
+      },
+      {
+        "command": "stm32Workflow.selectTarget",
+        "title": "STM32: 选择目标芯片"
+      },
+      {
+        "command": "stm32Workflow.selectProbe",
+        "title": "STM32: 选择烧录探针"
+      },
+      {
+        "command": "stm32Workflow.targetMenu",
+        "title": "STM32: 目标/探针菜单"
+      },
+      {
+        "command": "stm32Workflow.showSize",
+        "title": "STM32: 查看 Flash/RAM 使用率"
+      },
+      {
+        "command": "stm32Workflow.openSvd",
+        "title": "STM32: 打开 SVD 外设文件"
+      },
+      {
+        "command": "stm32Workflow.newProject",
+        "title": "STM32: 从模板新建工程"
+      },
+      {
+        "command": "stm32Workflow.importKeil",
+        "title": "STM32: 导入 Keil 工程信息"
       }
     ],
     "configuration": {
@@ -73,7 +105,12 @@
         "stm32Workflow.toolsRoot": {
           "type": "string",
           "default": "D:\\vs code\\tools",
-          "description": "STM32 portable toolchain root (contains cmake, ninja, gcc-arm-none-eabi, openocd, stm32-workflow)."
+          "description": "STM32 portable toolchain root."
+        },
+        "stm32Workflow.templatePath": {
+          "type": "string",
+          "default": "",
+          "description": "模板工程目录；留空时新建工程会要求选择目录。"
         }
       }
     },
