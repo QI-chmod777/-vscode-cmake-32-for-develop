@@ -1,8 +1,8 @@
 {
   "name": "stm32-workflow",
   "displayName": "STM32 Workflow",
-  "description": "Build, flash, clean, debug and select a serial port for the current STM32 CMake project.",
-  "version": "0.3.1",
+  "description": "Build, flash, clean, debug and monitor serial for the current STM32 CMake project.",
+  "version": "0.4.0",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -51,10 +51,32 @@
         "title": "STM32: 选择串口波特率"
       },
       {
+        "command": "stm32Workflow.selectLineEnding",
+        "title": "STM32: 选择串口行尾"
+      },
+      {
+        "command": "stm32Workflow.toggleTimestamp",
+        "title": "STM32: 切换串口时间戳"
+      },
+      {
         "command": "stm32Workflow.openSerialMonitor",
         "title": "STM32: 打开串口监视器"
+      },
+      {
+        "command": "stm32Workflow.checkEnvironment",
+        "title": "STM32: 检查工具链环境"
       }
     ],
+    "configuration": {
+      "title": "STM32 Workflow",
+      "properties": {
+        "stm32Workflow.toolsRoot": {
+          "type": "string",
+          "default": "D:\\vs code\\tools",
+          "description": "STM32 portable toolchain root (contains cmake, ninja, gcc-arm-none-eabi, openocd, stm32-workflow)."
+        }
+      }
+    },
     "menus": {
       "view/title": [
         {

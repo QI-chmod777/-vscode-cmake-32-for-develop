@@ -1,6 +1,6 @@
 # STM32 Workflow 扩展源码
 
-版本：`0.3.1`
+版本：`0.4.0`
 
 ## 文件
 
@@ -16,8 +16,11 @@ Build  Flash  Clean  Debug  🔌 Select Port
 ```
 
 - 编译、烧录、清理、DAPLink 调试
-- 串口选择、波特率选择、串口监视器
-- 每个工程独立保存串口配置到 `stm32.project.json`
+- 串口选择、波特率、行尾、时间戳、自动重连、串口监视器
+- 每个工程独立保存串口和烧录配置到 `stm32.project.json`
+- 烧录探针/传输方式/速率/校验/复位配置
+- 工具链环境检查（缺工具时状态栏警告）
+- Debug 前检查 ELF，必要时自动编译
 
 ## 构建 VSIX
 
@@ -27,7 +30,7 @@ Build  Flash  Clean  Debug  🔌 Select Port
 powershell -ExecutionPolicy Bypass -File .\scripts\build-extension.ps1
 ```
 
-或者使用已有的 `packages/stm32-workflow-0.3.1.vsix`。
+或者使用已有的 `packages/stm32-workflow-0.4.0.vsix`。
 
 ## 脚本路径
 

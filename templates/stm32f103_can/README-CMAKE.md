@@ -41,12 +41,12 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
 - `Select Port` / `COM3`：选择串口；点击后可选串口、波特率或打开串口监视器
 
 资源管理器标题栏和 C/C++ 编辑器标题栏也提供 `Build` / `Flash` 按钮。
-扩展安装包：`D:\vs code\tools\stm32-workflow-0.3.1.vsix`
+扩展安装包：`D:\vs code\tools\stm32-workflow-0.4.0.vsix`
 
 串口操作：
 
 1. 点击状态栏 `Select Port`，从列表选择串口（显示设备名和厂商）
-2. 再点击同一个按钮，可切换波特率或选择 `Open Serial Monitor`
+2. 再点击同一个按钮，可切换波特率、行尾、时间戳或打开串口监视器
 3. 选择结果保存在当前工程的 `stm32.project.json`，不同工程互不影响
 
 按钮通过 `D:\vs code\tools\stm32-workflow\stm32-workflow.ps1` 执行，目标信息从项目根目录的 `stm32.project.json` 读取：
@@ -59,7 +59,18 @@ CW32/GD32 编译验证：`D:\vs code\tools\reports\04-cw32-gd32.md`。
     "debugConfig": "DAPLink: STM32F103VE",
     "serial": {
         "port": "",
-        "baudRate": 115200
+        "baudRate": 115200,
+        "lineEnding": "\n",
+        "timestamp": false,
+        "autoReconnect": true
+    },
+    "flash": {
+        "probe": "cmsis-dap",
+        "interface": "swd",
+        "adapterSpeed": 100,
+        "verify": true,
+        "resetAfterFlash": true,
+        "resetConfig": "srst_only srst_nogate connect_assert_srst"
     }
 }
 ```

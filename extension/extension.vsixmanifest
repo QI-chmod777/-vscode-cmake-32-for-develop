@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Language="en-US" Id="stm32-workflow" Version="0.3.1" Publisher="local" />
+    <Identity Language="en-US" Id="stm32-workflow" Version="0.4.0" Publisher="local" />
     <DisplayName>STM32 Workflow</DisplayName>
-    <Description xml:space="preserve">Status bar Build/Flash/Clean/Debug buttons and serial port selection for STM32 CMake projects.</Description>
+    <Description xml:space="preserve">Build/Flash/Clean/Debug buttons, serial monitor and toolchain checks for STM32 CMake projects.</Description>
     <Tags>stm32,cmake,openocd,cortex-m</Tags>
     <Categories>Other</Categories>
     <GalleryFlags>Public</GalleryFlags>

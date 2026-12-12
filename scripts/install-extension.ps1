@@ -1,6 +1,6 @@
 param(
     [string]$Profile = 'develop32',
-    [string]$VsixPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'packages\stm32-workflow-0.3.1.vsix')
+    [string]$VsixPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'packages\stm32-workflow-0.4.0.vsix')
 )
 
 $ErrorActionPreference = 'Stop'

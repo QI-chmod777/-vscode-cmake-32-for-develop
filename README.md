@@ -5,7 +5,7 @@
 包含：
 
 - `develop32` VS Code Profile 的设置和扩展清单
-- 本地扩展 `local.stm32-workflow` v0.3.1（Build / Flash / Clean / Debug / Serial）
+- 本地扩展 `local.stm32-workflow` v0.4.0（Build / Flash / Clean / Debug / Serial）
 - 统一 PowerShell 工作流脚本（编译、烧录、清理、串口监视）
 - STM32F103VET6 标准外设库 CMake 工程模板
 - DAPLink + OpenOCD 烧录/调试配置
@@ -51,7 +51,7 @@ $env:STM32_TOOLS_ROOT = 'D:\your-tools'
 powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 ```
 
-脚本会把 `packages\stm32-workflow-0.3.1.vsix` 安装到 `develop32` Profile。
+脚本会把 `packages\stm32-workflow-0.4.0.vsix` 安装到 `develop32` Profile。
 
 主要扩展：
 
@@ -110,7 +110,18 @@ Build  Flash  Clean  Debug  🔌 COM3
     "debugConfig": "DAPLink: STM32F103VE",
     "serial": {
         "port": "",
-        "baudRate": 115200
+        "baudRate": 115200,
+        "lineEnding": "\n",
+        "timestamp": false,
+        "autoReconnect": true
+    },
+    "flash": {
+        "probe": "cmsis-dap",
+        "interface": "swd",
+        "adapterSpeed": 100,
+        "verify": true,
+        "resetAfterFlash": true,
+        "resetConfig": "srst_only srst_nogate connect_assert_srst"
     }
 }
 ```
@@ -118,7 +129,8 @@ Build  Flash  Clean  Debug  🔌 COM3
 - `name`：CMake target 名称，也是 ELF 文件名
 - `buildPreset`：`CMakePresets.json` 中的 preset
 - `openocdTarget`：OpenOCD target 配置
-- `serial`：串口选择结果，状态栏会自动写入
+- `serial`：串口选择、行尾、时间戳、自动重连
+- `flash`：探针、传输方式、速率、校验和复位
 
 ## 目录结构
 
@@ -133,7 +145,7 @@ Build  Flash  Clean  Debug  🔌 COM3
 │  └─ extensions.txt           # 扩展列表
 ├─ extension/                  # 本地扩展源码
 ├─ packages/
-│  └─ stm32-workflow-0.3.1.vsix
+│  └─ stm32-workflow-0.4.0.vsix
 ├─ scripts/
 │  ├─ stm32-workflow.ps1       # Build/Flash/Clean/Serial 脚本
 │  ├─ install-extension.ps1

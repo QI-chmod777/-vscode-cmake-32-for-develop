@@ -58,36 +58,153 @@ function Invoke-Serial {
     if (-not $config.serial -or -not $config.serial.port) {
         throw 'No serial port configured; select one in the VS Code status bar'
     }
+
     $port = [string]$config.serial.port
     $baud = if ($config.serial.baudRate) { [int]$config.serial.baudRate } else { 115200 }
+    $lineEnding = if ($null -ne $config.serial.lineEnding) { [string]$config.serial.lineEnding } else { "`n" }
+    $timestamp = [bool]$config.serial.timestamp
+    $autoReconnect = if ($null -ne $config.serial.autoReconnect) { [bool]$config.serial.autoReconnect } else { $true }
+    $logFile = if ($config.serial.logFile) {
+        $candidate = [string]$config.serial.logFile
+        if ([System.IO.Path]::IsPathRooted($candidate)) { $candidate } else { Join-Path $ProjectRoot $candidate }
+    } else { $null }
+
     Write-Host "==> serial $port @ $baud 8N1 (Ctrl+C to stop)"
-    $serial = New-Object System.IO.Ports.SerialPort -ArgumentList @(
-        $port,
-        $baud,
-        [System.IO.Ports.Parity]::None,
-        8,
-        [System.IO.Ports.StopBits]::One
-    )
-    $serial.ReadTimeout = 200
-    try {
-        $serial.Open()
-        while ($true) {
-            try {
-                $data = $serial.ReadExisting()
-                if ($data.Length -gt 0) {
-                    [Console]::Out.Write($data)
-                    [Console]::Out.Flush()
+    if ($logFile) {
+        $logDir = Split-Path -Parent $logFile
+        if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
+            New-Item -ItemType Directory -Force $logDir | Out-Null
+        }
+        Write-Host "==> log: $logFile"
+    }
+
+    $inputBuffer = New-Object System.Text.StringBuilder
+    $canReadKeys = $true
+
+    while ($true) {
+        $serial = New-Object System.IO.Ports.SerialPort -ArgumentList @(
+            $port,
+            $baud,
+            [System.IO.Ports.Parity]::None,
+            8,
+            [System.IO.Ports.StopBits]::One
+        )
+        $serial.ReadTimeout = 200
+        try {
+            $serial.Open()
+            while ($true) {
+                if ($canReadKeys) {
+                    try {
+                        while ([Console]::KeyAvailable) {
+                            $key = [Console]::ReadKey($true)
+                            if ($key.Key -eq 'Enter') {
+                                $text = $inputBuffer.ToString() + $lineEnding
+                                $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+                                $serial.Write($bytes, 0, $bytes.Length)
+                                $inputBuffer.Clear() | Out-Null
+                                [Console]::Out.Write('')
+                            }
+                            elseif ($key.Key -eq 'Backspace') {
+                                if ($inputBuffer.Length -gt 0) {
+                                    $inputBuffer.Length = $inputBuffer.Length - 1
+                                    [Console]::Out.Write("`b `b")
+                                }
+                            }
+                            else {
+                                [void]$inputBuffer.Append($key.KeyChar)
+                                [Console]::Out.Write($key.KeyChar)
+                            }
+                        }
+                    }
+                    catch {
+                        $canReadKeys = $false
+                    }
                 }
+
+                try {
+                    $data = $serial.ReadExisting()
+                    if ($data.Length -gt 0) {
+                        if ($timestamp) {
+                            [Console]::Out.Write("[$(Get-Date -Format 'HH:mm:ss.fff')] ")
+                        }
+                        [Console]::Out.Write($data)
+                        [Console]::Out.Flush()
+                        if ($logFile) {
+                            [System.IO.File]::AppendAllText($logFile, $data, (New-Object System.Text.UTF8Encoding($false)))
+                        }
+                    }
+                }
+                catch [System.TimeoutException] {
+                }
+                Start-Sleep -Milliseconds 40
             }
-            catch [System.TimeoutException] {
+        }
+        catch {
+            if (-not $autoReconnect) {
+                throw
             }
-            Start-Sleep -Milliseconds 40
+            Write-Host "`n==> serial disconnected; reconnecting in 1s"
+            Start-Sleep -Seconds 1
+        }
+        finally {
+            if ($serial.IsOpen) { $serial.Close() }
+            $serial.Dispose()
         }
     }
-    finally {
-        if ($serial.IsOpen) { $serial.Close() }
-        $serial.Dispose()
+}
+
+function Invoke-Flash {
+    Assert-Tool $openocd 'OpenOCD'
+    if (-not (Test-Path -LiteralPath $elf)) {
+        throw "ELF not found: $elf"
     }
+
+    $flashConfig = $config.flash
+    $probe = if ($flashConfig -and $flashConfig.probe) { [string]$flashConfig.probe } else { 'cmsis-dap' }
+    $interfaceConfig = if ($flashConfig -and $flashConfig.interfaceConfig) {
+        [string]$flashConfig.interfaceConfig
+    } else {
+        switch ($probe) {
+            'cmsis-dap' { 'interface/cmsis-dap.cfg' }
+            'stlink' { 'interface/stlink.cfg' }
+            'jlink' { 'interface/jlink.cfg' }
+            default { throw "Unknown flash probe: $probe" }
+        }
+    }
+    $transport = if ($flashConfig -and $flashConfig.interface) { [string]$flashConfig.interface } else { 'swd' }
+    if ($transport -notin @('swd', 'jtag')) {
+        throw "Unsupported transport: $transport"
+    }
+    $speed = if ($flashConfig -and $flashConfig.adapterSpeed) { [int]$flashConfig.adapterSpeed } else { 100 }
+    $verify = if ($flashConfig -and $flashConfig.PSObject.Properties.Name -contains 'verify') { [bool]$flashConfig.verify } else { $true }
+    $resetAfterFlash = if ($flashConfig -and $flashConfig.PSObject.Properties.Name -contains 'resetAfterFlash') { [bool]$flashConfig.resetAfterFlash } else { $true }
+    $resetConfig = 'srst_only srst_nogate connect_assert_srst'
+    if ($flashConfig -and $flashConfig.PSObject.Properties.Name -contains 'resetConfig') {
+        $resetConfig = [string]$flashConfig.resetConfig
+    }
+
+    $elfForOpenocd = $elf -replace '\\', '/'
+    $program = "program {$elfForOpenocd}"
+    if ($verify) { $program += ' verify' }
+    if ($resetAfterFlash) { $program += ' reset' }
+    $program += ' exit'
+
+    $arguments = @(
+        '-s', $openocdScripts,
+        '-f', $interfaceConfig,
+        '-f', $config.openocdTarget,
+        '-c', "transport select $transport",
+        '-c', "adapter speed $speed"
+    )
+    if ($resetConfig) {
+        $arguments += @('-c', "reset_config $resetConfig")
+    }
+    $arguments += @('-c', $program)
+
+    Write-Host "==> openocd $probe / $transport / ${speed}kHz"
+    Write-Host "==> $program"
+    & $openocd @arguments
+    if ($LASTEXITCODE -ne 0) { throw "OpenOCD flash failed ($LASTEXITCODE)" }
 }
 
 try {
@@ -113,23 +230,7 @@ try {
         }
         'flash' {
             Invoke-Build
-            Assert-Tool $openocd 'OpenOCD'
-            if (-not (Test-Path -LiteralPath $elf)) {
-                throw "ELF not found: $elf"
-            }
-            $elfForOpenocd = $elf -replace '\\', '/'
-            $arguments = @(
-                '-s', $openocdScripts,
-                '-f', 'interface/cmsis-dap.cfg',
-                '-f', $config.openocdTarget,
-                '-c', 'transport select swd',
-                '-c', 'adapter speed 100',
-                '-c', 'reset_config srst_only srst_nogate connect_assert_srst',
-                '-c', "program {$elfForOpenocd} verify reset exit"
-            )
-            Write-Host "==> openocd program $elf"
-            & $openocd @arguments
-            if ($LASTEXITCODE -ne 0) { throw "OpenOCD flash failed ($LASTEXITCODE)" }
+            Invoke-Flash
         }
         'serial' {
             Invoke-Serial

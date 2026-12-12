@@ -48,6 +48,14 @@ $env:STM32_TOOLS_ROOT = 'D:\your-tools'
 
 需要永久设置时，在 Windows“系统属性 → 环境变量”中添加同名用户变量。
 
+VS Code 也可以在 `develop32` Profile 设置中修改：
+
+```json
+"stm32Workflow.toolsRoot": "D:/your-tools"
+```
+
+环境变量优先级高于 Profile 设置。
+
 ## 2. VS Code Profile
 
 ### 2.1 创建 Profile
@@ -96,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 或者手动安装：
 
 ```powershell
-code --profile develop32 --install-extension .\packages\stm32-workflow-0.3.1.vsix --force
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.4.0.vsix --force
 ```
 
 还需要安装：
@@ -138,7 +146,18 @@ D:\Desktop\file\code\stm32\stm32f103_can
     "debugConfig": "DAPLink: STM32F103VE",
     "serial": {
         "port": "",
-        "baudRate": 115200
+        "baudRate": 115200,
+        "lineEnding": "\n",
+        "timestamp": false,
+        "autoReconnect": true
+    },
+    "flash": {
+        "probe": "cmsis-dap",
+        "interface": "swd",
+        "adapterSpeed": 100,
+        "verify": true,
+        "resetAfterFlash": true,
+        "resetConfig": "srst_only srst_nogate connect_assert_srst"
     }
 }
 ```
@@ -147,6 +166,7 @@ D:\Desktop\file\code\stm32\stm32f103_can
 - `buildPreset` 对应 `CMakePresets.json`
 - `openocdTarget` 由芯片系列决定：F1 用 `target/stm32f1x.cfg`，F4 用 `target/stm32f4x.cfg`
 - `serial` 由状态栏选择串口时自动写入
+- `flash` 控制烧录探针、传输方式、速率、校验和复位；见 3.3
 
 ### 3.2 编译
 
@@ -196,9 +216,31 @@ reset_config srst_only srst_nogate connect_assert_srst
 program <elf> verify reset exit
 ```
 
+`flash` 字段可配置：
+
+```json
+"flash": {
+    "probe": "cmsis-dap",
+    "interface": "swd",
+    "adapterSpeed": 100,
+    "verify": true,
+    "resetAfterFlash": true,
+    "resetConfig": "srst_only srst_nogate connect_assert_srst"
+}
+```
+
+- `probe`：`cmsis-dap` / `stlink` / `jlink`
+- `interface`：`swd` / `jtag`
+- `adapterSpeed`：单位 kHz
+- `verify`：烧录后校验
+- `resetAfterFlash`：烧录后复位
+- `resetConfig`：OpenOCD `reset_config` 参数；不需要时设为空字符串
+
 ### 3.4 调试
 
 点击状态栏 `Debug`，使用 `.vscode/launch.json` 中的 `DAPLink: STM32F103VE` 配置。
+
+如果 ELF 不存在或比源文件旧，扩展会提示并可以在调试前自动执行 `Build`。
 
 ### 3.5 串口
 
@@ -206,7 +248,16 @@ program <elf> verify reset exit
 
 - 选择串口（显示设备名称和厂商）
 - 选择波特率
+- 选择发送行尾：`None` / `CR` / `LF` / `CRLF`
+- 开关时间戳
 - 打开串口监视器
+
+串口监视器支持：
+
+- 在终端输入内容，按 Enter 发送到串口
+- 输出时间戳可开关
+- 串口掉线自动重连
+- 可选日志文件
 
 选择结果写入当前工程的 `stm32.project.json`，不同工程互不影响。
 
@@ -215,6 +266,20 @@ program <elf> verify reset exit
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\stm32-workflow.ps1 `
   -Action serial -ProjectRoot <工程目录>
+```
+
+## 3.6 工具链自检
+
+扩展启动时会检查 CMake、Ninja、ARM GCC、OpenOCD 和工作流脚本。缺工具时状态栏显示：
+
+```text
+⚠ STM32 Env
+```
+
+点击可打开 `STM32 Workflow` 输出面板查看缺失路径。也可以在命令面板执行：
+
+```text
+STM32: 检查工具链环境
 ```
 
 ## 4. 工作流脚本
@@ -238,7 +303,7 @@ serial  打开串口监视器
 
 ## 5. 本地扩展
 
-源码在 `extension/`，安装包在 `packages/stm32-workflow-0.3.1.vsix`。
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.4.0.vsix`。
 
 状态栏提供：
 

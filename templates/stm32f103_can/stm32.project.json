@@ -6,6 +6,17 @@
     "debugConfig": "DAPLink: STM32F103VE",
     "serial": {
         "port": "",
-        "baudRate": 115200
+        "baudRate": 115200,
+        "lineEnding": "\n",
+        "timestamp": false,
+        "autoReconnect": true
+    },
+    "flash": {
+        "probe": "cmsis-dap",
+        "interface": "swd",
+        "adapterSpeed": 100,
+        "verify": true,
+        "resetAfterFlash": true,
+        "resetConfig": "srst_only srst_nogate connect_assert_srst"
     }
 }
