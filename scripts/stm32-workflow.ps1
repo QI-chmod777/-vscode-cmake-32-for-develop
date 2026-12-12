@@ -102,7 +102,9 @@ function Invoke-Serial {
     $baud = if ($config.serial.baudRate) { [int]$config.serial.baudRate } else { 115200 }
     $lineEnding = if ($null -ne $config.serial.lineEnding) { [string]$config.serial.lineEnding } else { "`n" }
     $timestamp = [bool]$config.serial.timestamp
-    $autoReconnect = if ($null -ne $config.serial.autoReconnect) { [bool]$config.serial.autoReconnect } else { $true }
+    $autoReconnect = if ($null -ne $config.serial.autoReconnect) {
+        ConvertTo-BoolConfig $config.serial.autoReconnect $true
+    } else { $true }
     $maxReconnectAttempts = if ($config.serial.maxReconnectAttempts) { [int]$config.serial.maxReconnectAttempts } else { 5 }
     $reconnectAttempts = 0
     $logFile = if ($config.serial.logFile) {

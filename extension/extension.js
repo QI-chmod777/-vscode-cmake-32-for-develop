@@ -23,6 +23,7 @@ let projectItem;
 let targetItem;
 let sizeItem;
 let sizeTimer;
+let sizeRefreshInFlight = false;
 let selectedProjectRoot;
 let extensionContext;
 const items = [];
@@ -127,7 +128,9 @@ function runAction(action) {
     });
     terminal.show();
     const toolsRoot = getToolsRoot().replace(/'/g, "''");
-    const command = `$env:STM32_TOOLS_ROOT = '${toolsRoot}'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${SCRIPT}" -Action ${action} -ProjectRoot "${root}"`;
+    const scriptPath = SCRIPT.replace(/'/g, "''");
+    const projectRoot = root.replace(/'/g, "''");
+    const command = `$env:STM32_TOOLS_ROOT = '${toolsRoot}'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File '${scriptPath}' -Action ${action} -ProjectRoot '${projectRoot}'`;
     terminal.sendText(command, true);
 }
 
@@ -364,7 +367,9 @@ function openSerialMonitor() {
     });
     serialTerminal.show();
     const toolsRoot = getToolsRoot().replace(/'/g, "''");
-    const command = `$env:STM32_TOOLS_ROOT = '${toolsRoot}'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${SCRIPT}" -Action serial -ProjectRoot "${root}"`;
+    const scriptPath = SCRIPT.replace(/'/g, "''");
+    const projectRoot = root.replace(/'/g, "''");
+    const command = `$env:STM32_TOOLS_ROOT = '${toolsRoot}'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File '${scriptPath}' -Action serial -ProjectRoot '${projectRoot}'`;
     serialTerminal.sendText(command, true);
 }
 
@@ -669,21 +674,24 @@ function readSize(root, config) {
 }
 
 async function updateSizeItem() {
-    if (!sizeItem) {
+    if (!sizeItem || sizeRefreshInFlight) {
         return;
     }
-    const root = getProjectRoot();
-    if (!root) {
-        sizeItem.hide();
-        return;
-    }
+    sizeRefreshInFlight = true;
     try {
+        const root = getProjectRoot();
+        if (!root) {
+            sizeItem.hide();
+            return;
+        }
         const data = await readSize(root, getProjectConfig(root));
         sizeItem.text = `$(dashboard) ${data.flashPct.toFixed(1)}% / ${data.ramPct.toFixed(1)}%`;
         sizeItem.tooltip = `Flash: ${data.flash} / ${data.memory.flash} B (${data.flashPct.toFixed(2)}%)\nRAM: ${data.ram} / ${data.memory.ram} B (${data.ramPct.toFixed(2)}%)`;
         sizeItem.show();
     } catch {
         sizeItem.hide();
+    } finally {
+        sizeRefreshInFlight = false;
     }
 }
 
