@@ -4,9 +4,10 @@
 
 ## 文件
 
-- `settings.json`：Profile 设置（CMake/Debug 路径自动解析；`C_Cpp.default.compilerPath` 需指向 ARM GCC，避免 MinGW 被误选）
+- `settings.json`：Profile 设置（CMake Tools 提供 IntelliSense 配置；不写死工具链绝对路径）
+- `keybindings.json`：可选，把 F5 绑定到 `stm32Workflow.debug` 的示例
+- `extensions.txt`：已安装扩展及版本清单（可复制的 ID 清单）
 - `extensions.json`：Profile 扩展状态快照（包含本机路径，不建议直接覆盖）
-- `extensions.txt`：已安装扩展及版本清单
 
 ## 创建方式
 
@@ -14,7 +15,7 @@
 2. 名称：`develop32`
 3. 切换到该 Profile
 4. `Preferences: Open Profile Settings (JSON)`
-5. 复制 `settings.json` 内容；工具链不在默认目录时设置 `stm32Workflow.toolsRoot`，同时把 `C_Cpp.default.compilerPath` 指向该工具链的 `arm-none-eabi-gcc.exe`
+5. 复制 `settings.json` 内容；工具链不在 PATH 上时设置 `stm32Workflow.toolsRoot` 或环境变量 `STM32_TOOLS_ROOT`
 
 Profile 实际目录：
 
@@ -33,4 +34,4 @@ marus25.cortex-debug
 local.stm32-workflow
 ```
 
-`local.stm32-workflow` 从 `packages/stm32-workflow-0.8.6.vsix` 安装。
+`local.stm32-workflow` 从 `packages/stm32-workflow-<version>.vsix` 安装；当前仓库版本见 `extension/package.json`。

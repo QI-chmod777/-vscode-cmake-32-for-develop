@@ -109,11 +109,11 @@
     "editor.tabSize": 4,
     "editor.insertSpaces": true,
     "editor.detectIndentation": false,
-    "cmake.generator": "Ninja",
-    "cmake.buildDirectory": "${workspaceFolder}/build/${buildType}",
-    "cmake.configureOnOpen": false,
+
+
+    "cmake.configureOnOpen": true,
     "stm32Workflow.toolsRoot": "",
-    "C_Cpp.default.compilerPath": "D:/vs code/tools/gcc-arm-none-eabi/bin/arm-none-eabi-gcc.exe",
+
     "C_Cpp.default.intelliSenseMode": "windows-gcc-arm",
     "C_Cpp.default.cStandard": "c11",
     "C_Cpp.default.cppStandard": "c++17",

@@ -28,6 +28,9 @@ function validateBsp(root, directoryName) {
     const directory = path.join(root, 'BSP', directoryName);
     const descriptor = path.join(directory, 'bsp.json');
     const errors = [];
+    if (!/^[A-Za-z0-9_-]+$/.test(directoryName)) {
+        return { id: directoryName, directory, target: undefined, errors: [`非法 BSP id: ${directoryName}`] };
+    }
     let bsp;
     try {
         bsp = readJson(descriptor);
@@ -63,7 +66,10 @@ function validateBsp(root, directoryName) {
             errors.push(`svd 文件不存在: ${bsp.svd}`);
         }
     }
-    const cmakeName = bsp.cmake || 'bsp.cmake';
+    const cmakeName = 'bsp.cmake';
+    if (bsp.cmake && bsp.cmake !== cmakeName) {
+        errors.push(`BSP 配置文件名固定为 ${cmakeName}`);
+    }
     const cmakePath = path.join(directory, cmakeName);
     if (!fs.existsSync(cmakePath)) {
         errors.push(`缺少 ${cmakeName}`);

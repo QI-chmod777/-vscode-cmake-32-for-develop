@@ -1,0 +1,7 @@
+[
+    {
+        "key": "f5",
+        "command": "stm32Workflow.debug",
+        "when": "stm32Workflow.hasProject && !inDebugMode"
+    }
+]

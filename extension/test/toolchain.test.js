@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { resolveToolsRoot, createToolchain, inspectTools } = require('../lib/toolchain');
+const { resolveToolsRoot, detectToolsRootFromPath, createToolchain, inspectTools } = require('../lib/toolchain');
 
 test('tools root priority is project -> env -> setting -> detected', () => {
     const existing = new Set(['C:\\project-tools', 'C:\\env-tools', 'C:\\setting-tools', 'C:\\detected']);
@@ -17,14 +17,23 @@ test('tools root priority is project -> env -> setting -> detected', () => {
     assert.equal(result, 'C:\\project-tools');
 });
 
-test('tools root skips missing higher-priority entries', () => {
+test('an explicit missing tools root is not silently replaced', () => {
     const result = resolveToolsRoot({
         projectRoot: 'C:\\missing-project',
         envRoot: 'C:\\missing-env',
         settingRoot: 'C:\\setting-tools',
         exists: (candidate) => candidate === 'C:\\setting-tools'
     });
-    assert.equal(result, 'C:\\setting-tools');
+    assert.equal(result, 'C:\\missing-project');
+});
+
+test('toolchain auto-detection uses a CMake/Ninja layout on PATH', () => {
+    const cmakeBin = path.join('C:\\detected', 'cmake', 'bin');
+    const result = detectToolsRootFromPath(cmakeBin, (file) => {
+        return file === path.join(cmakeBin, 'cmake.exe')
+            || file === path.join('C:\\detected', 'ninja', 'ninja.exe');
+    });
+    assert.equal(result, 'C:\\detected');
 });
 
 test('toolchain paths share one root', () => {

@@ -5,7 +5,7 @@
 包含：
 
 - `develop32` VS Code Profile 的设置和扩展清单
-- 本地扩展 `local.stm32-workflow` v0.8.6（Build / Flash / Clean / Debug / Serial / Target / Size）
+- 本地扩展 `local.stm32-workflow` v0.8.8（Build / Flash / Clean / Debug / Serial / Target / Size）
 - 统一 PowerShell 工作流脚本（编译、烧录、清理、串口监视）
 - STM32F103VE / F103C8 标准外设库 CMake 工程模板（BSP 目录管理芯片参数）
 - BSP 文件与配置校验、未知目标阻止、BSP 独立构建目录
@@ -57,7 +57,7 @@ $env:STM32_TOOLS_ROOT = 'D:\your-tools'
 powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 ```
 
-脚本会把 `packages\stm32-workflow-0.8.6.vsix` 安装到 `develop32` Profile。
+脚本会把 `packages\stm32-workflow-0.8.8.vsix` 安装到 `develop32` Profile。
 
 主要扩展：
 
@@ -105,6 +105,8 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 ```
 
 有多个工程时还会显示工程切换项。快捷键：`Ctrl+Alt+B` / `F` / `K` / `D` / `S` 分别对应 Build、Flash、Clean、Debug、Serial。
+
+日常流程只使用状态栏命令和上述快捷键：编译、烧录、清理、调试、串口都由扩展读取 `stm32.project.json` 后动态计算 BSP、工具链和 ELF 路径。模板与示例不再生成活动的 `launch.json` / `tasks.json`，`.vscode/launch.example.json` 仅作可选静态示例；需要 F5 时在 `develop32` Profile 的 `keybindings.json` 中把 F5 绑定到 `stm32Workflow.debug`（示例见 `profiles/develop32/keybindings.json`）。
 
 ### 5. 工程配置
 
@@ -162,7 +164,7 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 │  └─ extensions.txt           # 扩展列表
 ├─ extension/                  # 本地扩展源码
 ├─ packages/
-│  └─ stm32-workflow-0.8.6.vsix
+│  └─ stm32-workflow-0.8.8.vsix
 ├─ scripts/
 │  ├─ stm32-workflow.ps1       # Build/Flash/Clean/Serial 脚本
 │  ├─ test-workflow-system.ps1 # 示例工程/回归测试入口
@@ -187,7 +189,8 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 
 ## 文档
 
-- [项目概览与功能清单](docs/OVERVIEW.md)\n- [完整配置教程](docs/TUTORIAL.md)
+- [项目概览与功能清单](docs/OVERVIEW.md)
+- [完整配置教程](docs/TUTORIAL.md)
 - [常见问题与排错](docs/TROUBLESHOOTING.md)
 - [硬件验证记录](docs/HARDWARE-VALIDATION.md)
 - [STM32F103 模板说明](templates/stm32f103_can/README-CMAKE.md)

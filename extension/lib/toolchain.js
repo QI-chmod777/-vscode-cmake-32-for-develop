@@ -6,17 +6,27 @@ const { execFile } = require('child_process');
 
 function resolveToolsRoot(options) {
     const exists = options.exists || fs.existsSync;
-    const candidates = [
-        options.projectRoot,
-        options.envRoot,
-        options.settingRoot,
-        ...(options.defaults || [])
-    ].filter(Boolean);
-    return candidates.find((candidate) => exists(candidate)) ||
-        options.settingRoot ||
-        options.envRoot ||
-        candidates[0] ||
-        '';
+    const explicit = [options.projectRoot, options.envRoot, options.settingRoot].find(Boolean);
+    if (explicit) {
+        // An explicit but wrong path must produce a concrete missing-tool error,
+        // not silently select a different toolchain.
+        return explicit;
+    }
+    const candidates = [options.detectedRoot, ...(options.defaults || [])].filter(Boolean);
+    return candidates.find((candidate) => exists(candidate)) || candidates[0] || '';
+}
+
+function detectToolsRootFromPath(pathValue = process.env.PATH, exists = fs.existsSync) {
+    for (const directory of String(pathValue || '').split(path.delimiter).filter(Boolean)) {
+        if (!exists(path.join(directory, 'cmake.exe'))) {
+            continue;
+        }
+        const candidate = path.resolve(directory, '..', '..');
+        if (exists(path.join(candidate, 'ninja', 'ninja.exe'))) {
+            return candidate;
+        }
+    }
+    return '';
 }
 
 function createToolchain(root) {
@@ -75,4 +85,4 @@ async function inspectTools(definitions, options = {}) {
     return results;
 }
 
-module.exports = { resolveToolsRoot, createToolchain, inspectTools };
+module.exports = { resolveToolsRoot, detectToolsRootFromPath, createToolchain, inspectTools };

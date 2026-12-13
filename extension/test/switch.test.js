@@ -66,6 +66,7 @@ function createHarness(workspaceRoot, activeFile, options = {}) {
                 return args[0];
             },
             showInformationMessage: (message) => state.info.push(message),
+            withProgress: async (options, task) => task(),
             showTextDocument: async (uri) => {
                 if (state.openError) {
                     throw state.openError;
@@ -143,6 +144,24 @@ function loadExtension(vscode, execFile) {
 
 function fakeContext() {
     return { subscriptions: [], workspaceState: { update: async () => {} } };
+}
+
+function workflowExecFile(calls, exitCode = 0, onCall) {
+    return (file, args, options) => {
+        calls.push({ file, args, options });
+        if (onCall && args.includes('-Action')) {
+            onCall();
+        }
+        return {
+            stdout: { on() {} },
+            stderr: { on() {} },
+            on(event, callback) {
+                if (event === 'close') {
+                    process.nextTick(() => callback(exitCode));
+                }
+            }
+        };
+    };
 }
 
 function disposeContext(context) {
@@ -318,11 +337,16 @@ test('debug and serial commands use the selected project path', async () => {
     fs.utimesSync(elf, future, future);
 
     const harness = createHarness(workspace.root, path.join(b, 'User', 'main.c'));
-    const extension = loadExtension(harness.vscode);
+    const workflowCalls = [];
+    const extension = loadExtension(harness.vscode, workflowExecFile(workflowCalls));
     const context = fakeContext();
     try {
         extension.activate(context);
         await extension.__test.debugProject();
+        const builds = workflowCalls.filter((call) => call.args.includes('-Action') && call.args.includes('build'));
+        assert.equal(builds.length, 1);
+        assert.equal(builds[0].options.cwd, b);
+        assert.ok(builds[0].args.includes(b));
         assert.equal(harness.state.debugCalls.length, 1);
         const configuration = harness.state.debugCalls[0].configuration;
         assert.equal(configuration.cwd, b);
@@ -334,6 +358,42 @@ test('debug and serial commands use the selected project path', async () => {
         assert.ok(serial.text[0].includes(`-Action serial -ProjectRoot '${b}'`));
     } finally {
         disposeContext(context);
+        fs.rmSync(workspace.root, { recursive: true, force: true });
+    }
+});
+
+test('debug aborts after a failed incremental build or a project switch', async () => {
+    const workspace = makeWorkspace(['01_A', '02_B']);
+    const a = workspace.projects['01_A'];
+    const b = workspace.projects['02_B'];
+    const active = path.join(b, 'User', 'main.c');
+    fs.mkdirSync(path.join(b, 'build', 'debug'), { recursive: true });
+    fs.writeFileSync(path.join(b, 'build', 'debug', '02_B.elf'), '');
+
+    const failed = createHarness(workspace.root, active);
+    const failedExtension = loadExtension(failed.vscode, workflowExecFile([], 1));
+    const failedContext = fakeContext();
+    try {
+        failedExtension.activate(failedContext);
+        await failedExtension.__test.debugProject();
+        assert.equal(failed.state.debugCalls.length, 0);
+        assert.ok(failed.state.errors.some((message) => message.includes('workflow build failed')));
+    } finally {
+        disposeContext(failedContext);
+    }
+
+    const switched = createHarness(workspace.root, active);
+    const switchedExtension = loadExtension(switched.vscode, workflowExecFile([], 0, () => {
+        switched.state.activeFile = path.join(a, 'User', 'main.c');
+    }));
+    const switchedContext = fakeContext();
+    try {
+        switchedExtension.activate(switchedContext);
+        await switchedExtension.__test.debugProject();
+        assert.equal(switched.state.debugCalls.length, 0);
+        assert.ok(switched.state.errors.some((message) => message.includes('编译期间工程或目标已改变')));
+    } finally {
+        disposeContext(switchedContext);
         fs.rmSync(workspace.root, { recursive: true, force: true });
     }
 });

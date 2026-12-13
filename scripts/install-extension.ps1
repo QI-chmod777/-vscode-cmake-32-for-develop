@@ -1,11 +1,17 @@
 param(
-    [string]$Profile = 'develop32',
-    [string]$VsixPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'packages\stm32-workflow-0.8.6.vsix'),
-    [string]$ToolsRoot = $(if ($env:STM32_TOOLS_ROOT) { $env:STM32_TOOLS_ROOT } else { 'D:\vs code\tools' })
+    [Alias('Profile')]
+    [string]$VsCodeProfile = 'develop32',
+    [string]$VsixPath,
+    [string]$ToolsRoot = $env:STM32_TOOLS_ROOT
 )
 
 $ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
 
+if (-not $VsixPath) {
+    $package = Get-Content -LiteralPath (Join-Path $repo 'extension\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $VsixPath = Join-Path $repo "packages\stm32-workflow-$($package.version).vsix"
+}
 if (-not (Test-Path -LiteralPath $VsixPath)) {
     throw "VSIX not found: $VsixPath"
 }
@@ -16,7 +22,6 @@ if (-not $code) {
 }
 if (-not $code) {
     $candidates = @(
-        'D:\vs code\Microsoft VS Code\bin\code.cmd',
         "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd"
     )
     $found = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
@@ -26,17 +31,21 @@ if (-not $code) {
     $code = Get-Command $found
 }
 
-Write-Host "Installing $VsixPath into profile $Profile"
-& $code.Source --profile $Profile --install-extension $VsixPath --force
+Write-Host "Installing $VsixPath into profile $VsCodeProfile"
+& $code.Source --profile $VsCodeProfile --install-extension $VsixPath --force
 if ($LASTEXITCODE -ne 0) {
     throw "Extension installation failed ($LASTEXITCODE)"
 }
-$workflowSource = Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts\stm32-workflow.ps1'
-$workflowTargetDir = Join-Path $ToolsRoot 'stm32-workflow'
-$workflowTarget = Join-Path $workflowTargetDir 'stm32-workflow.ps1'
-if (Test-Path -LiteralPath $workflowSource) {
-    New-Item -ItemType Directory -Force $workflowTargetDir | Out-Null
-    Copy-Item -LiteralPath $workflowSource -Destination $workflowTarget -Force
-    Write-Host "Workflow script installed: $workflowTarget"
+if ($ToolsRoot) {
+    $workflowSource = Join-Path $repo 'scripts\stm32-workflow.ps1'
+    $workflowTargetDir = Join-Path $ToolsRoot 'stm32-workflow'
+    $workflowTarget = Join-Path $workflowTargetDir 'stm32-workflow.ps1'
+    if (Test-Path -LiteralPath $workflowSource) {
+        New-Item -ItemType Directory -Force $workflowTargetDir | Out-Null
+        Copy-Item -LiteralPath $workflowSource -Destination $workflowTarget -Force
+        Write-Host "Workflow script installed: $workflowTarget"
+    }
+} else {
+    Write-Host 'STM32_TOOLS_ROOT not set; skipped installing the workflow script into the tools directory.'
 }
 Write-Host 'STM32 Workflow installed.'

@@ -1,12 +1,35 @@
 param(
-    [string]$Version = '0.8.6'
+    [string]$Version,
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string]$ExpectedVersion
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $source = Join-Path $repo 'extension'
+$packagePath = Join-Path $source 'package.json'
+$manifestPath = Join-Path $source 'extension.vsixmanifest'
+
+$package = Get-Content -LiteralPath $packagePath -Raw -Encoding UTF8 | ConvertFrom-Json
+$packageVersion = [string]$package.version
+if ($packageVersion -notmatch '^\d+\.\d+\.\d+$') {
+    throw "Invalid version in package.json: $packageVersion"
+}
+if ($ExpectedVersion -and $ExpectedVersion -ne $packageVersion) {
+    throw "Requested version $ExpectedVersion does not match package.json version $packageVersion"
+}
+$manifestText = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8
+if ($manifestText -notmatch "Version=`"$([regex]::Escape($packageVersion))`"") {
+    throw "extension.vsixmanifest version does not match package.json version $packageVersion"
+}
+
+$resolvedVersion = if ($Version) { $Version } else { $packageVersion }
+if ($Version -and $Version -ne $packageVersion) {
+    throw "Requested version $Version does not match package.json version $packageVersion"
+}
+
 $stage = Join-Path $repo 'build\vsix-stage'
-$output = Join-Path $repo "packages\stm32-workflow-$Version.vsix"
+$output = Join-Path $repo "packages\stm32-workflow-$resolvedVersion.vsix"
 
 if (Test-Path $stage) {
     Remove-Item $stage -Recurse -Force
@@ -33,4 +56,4 @@ New-Item -ItemType Directory -Force (Split-Path $output -Parent) | Out-Null
 Copy-Item -LiteralPath $zip -Destination $output -Force
 Remove-Item $zip -Force
 Remove-Item $stage -Recurse -Force
-Write-Host "Built $output"
+Write-Host "Built $output (version $resolvedVersion)"

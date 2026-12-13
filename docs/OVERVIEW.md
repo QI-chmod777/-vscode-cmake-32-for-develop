@@ -1,7 +1,7 @@
 # STM32 VS Code 工作流概览
 
 适用仓库：`vscode-cmake-32-for-develop`  
-扩展版本：`local.stm32-workflow@0.8.6`
+扩展版本：`local.stm32-workflow@0.8.8`
 参考工程：`templates/stm32f103_can`（STM32F103VE / STM32F103C8）  
 最后验证：2026-12-12
 
@@ -30,7 +30,7 @@ VS Code + CMake + Ninja + arm-none-eabi-gcc + OpenOCD
 
 ### 状态栏与命令
 
-扩展 v0.8.6 注册 19 个命令，状态栏提供：
+扩展 v0.8.8 注册 19 个命令，状态栏提供：
 
 ```text
 Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 Env]

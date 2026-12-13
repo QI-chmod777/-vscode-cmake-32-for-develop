@@ -1,6 +1,6 @@
 bravo68web.propstar@1.2.0
 bukas.gbktoutf8@0.0.2
-local.stm32-workflow@0.8.6
+local.stm32-workflow@0.8.8
 marus25.cortex-debug@1.12.1
 mcu-debug.debug-tracker-vscode@0.0.15
 mcu-debug.memory-view@0.0.29

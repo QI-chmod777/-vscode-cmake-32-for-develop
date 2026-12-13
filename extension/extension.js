@@ -5,7 +5,7 @@ const { execFile } = require('child_process');
 const vscode = require('vscode');
 const { LEGACY_TARGETS, findTarget, findBspTarget, deviceMatches, getMemory } = require('./lib/targets');
 const { resolveWorkflowScript } = require('./lib/paths');
-const { resolveToolsRoot, createToolchain, inspectTools } = require('./lib/toolchain');
+const { resolveToolsRoot, detectToolsRootFromPath, createToolchain, inspectTools } = require('./lib/toolchain');
 const { resolveBuildContext } = require('./lib/buildContext');
 const { buildDebugConfiguration } = require('./lib/debug');
 const { discoverProjectRoots } = require('./lib/projects');
@@ -14,8 +14,7 @@ const { parseKeilProject, mergeKeilConfig } = require('./lib/keil');
 const { parseSizeSections, computeSize } = require('./lib/size');
 
 const DEFAULT_BAUD = 115200;
-const SOURCE_EXTENSIONS = /\.(c|h|cpp|hpp|s|S|ld|cmake)$/;
-const SOURCE_FILES = new Set(['CMakeLists.txt', 'CMakePresets.json']);
+const SERIAL_ENUMERATION_TIMEOUT = 30000;
 const warnedConfigRoots = new Set();
 
 let terminal;
@@ -174,8 +173,8 @@ function getToolsRoot(root = getProjectRoot()) {
         projectRoot: config.toolsRoot,
         envRoot: process.env.STM32_TOOLS_ROOT,
         settingRoot: vscode.workspace.getConfiguration('stm32Workflow').get('toolsRoot'),
+        detectedRoot: detectToolsRootFromPath(process.env.PATH),
         defaults: [
-            'D:\\vs code\\tools',
             path.join(process.env.USERPROFILE || os.homedir(), '.stm32-tools'),
             path.join(process.env.LOCALAPPDATA || '', 'STM32Tools')
         ]
@@ -334,35 +333,50 @@ function execWorkflow(root, action) {
     });
 }
 
-function listSerialPorts() {
-    const script = [
+function serialEnumerationScript() {
+    // Passed through -EncodedCommand: -Command loses the embedded quotes and the
+    // script then fails to parse, which used to surface as "无法枚举串口".
+    return [
         '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
-        '$ports = [System.IO.Ports.SerialPort]::GetPortNames()',
         '$result = @()',
-        'foreach ($port in $ports) {',
-        '  $dev = Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -like "*($port)*" } | Select-Object -First 1',
-        '  $devName = ""',
-        '  $vendor = ""',
-        '  $pnpId = ""',
-        '  $vid = ""',
-        '  $productId = ""',
-        '  if ($dev) { $devName = $dev.Name; $vendor = $dev.Manufacturer; $pnpId = $dev.PNPDeviceID }',
-        '  if ($pnpId -match "VID_([0-9A-Fa-f]{4})") { $vid = $matches[1].ToUpper() }',
-        '  if ($pnpId -match "PID_([0-9A-Fa-f]{4})") { $productId = $matches[1].ToUpper() }',
-        '  $result += [pscustomobject]@{ port = $port; description = $devName; manufacturer = $vendor; vid = $vid; pid = $productId }',
+        '$devices = @()',
+        'try { $devices = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass=\'Ports\'" -ErrorAction Stop) } catch { $devices = @() }',
+        'foreach ($dev in $devices) {',
+        '  if ([string]$dev.Name -notmatch \'\\((COM\\d+)\\)\') { continue }',
+        '  $port = $matches[1]',
+        '  $pnpId = [string]$dev.PNPDeviceID',
+        '  $vid = \'\'',
+        '  $productId = \'\'',
+        '  if ($pnpId -match \'VID_([0-9A-Fa-f]{4})\') { $vid = $matches[1].ToUpper() }',
+        '  if ($pnpId -match \'PID_([0-9A-Fa-f]{4})\') { $productId = $matches[1].ToUpper() }',
+        '  $result += [pscustomobject]@{ port = $port; description = [string]$dev.Name; manufacturer = [string]$dev.Manufacturer; vid = $vid; pid = $productId; pnpId = $pnpId }',
         '}',
-        '$result | ConvertTo-Json -Compress'
-    ].join('; ');
+        'if ($result.Count -eq 0) {',
+        '  foreach ($port in [System.IO.Ports.SerialPort]::GetPortNames()) {',
+        '    $result += [pscustomobject]@{ port = $port; description = \'\'; manufacturer = \'\'; vid = \'\'; pid = \'\'; pnpId = \'\' }',
+        '  }',
+        '}',
+        '$result | ConvertTo-Json -Compress -Depth 3'
+    ].join('\n');
+}
 
+function listSerialPorts() {
+    const encoded = Buffer.from(serialEnumerationScript(), 'utf16le').toString('base64');
     return new Promise((resolve, reject) => {
-        execFile('powershell.exe', ['-NoProfile', '-Command', script], { timeout: 8000, windowsHide: true }, (error, stdout) => {
+        execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+            timeout: SERIAL_ENUMERATION_TIMEOUT,
+            windowsHide: true,
+            maxBuffer: 1024 * 1024
+        }, (error, stdout) => {
             if (error) {
                 reject(error);
                 return;
             }
             try {
-                const parsed = JSON.parse((stdout || '').trim() || '[]');
-                resolve(Array.isArray(parsed) ? parsed : [parsed]);
+                const text = String(stdout || '').replace(/^\uFEFF/, '').trim();
+                const parsed = JSON.parse(text || '[]');
+                const entries = Array.isArray(parsed) ? parsed : [parsed];
+                resolve(entries.filter((entry) => entry && typeof entry.port === 'string' && entry.port.length > 0));
             } catch (parseError) {
                 reject(parseError);
             }
@@ -403,6 +417,27 @@ function getPortTag(entry) {
     return '';
 }
 
+function cleanDeviceName(name) {
+    return String(name || '').replace(/\s*\(COM\d+\)\s*$/i, '').trim();
+}
+
+function describePort(entry) {
+    const name = cleanDeviceName(entry.description);
+    if (name) {
+        return name;
+    }
+    const tag = getPortTag(entry);
+    if (tag) {
+        return tag;
+    }
+    return String(entry.manufacturer || '').trim() || '未知设备';
+}
+
+function portRank(entry) {
+    const tag = getPortTag(entry);
+    return tag === 'CH340' ? 0 : tag === 'DAPLink' ? 1 : 2;
+}
+
 async function selectSerialPort() {
     const root = getProjectRoot();
     if (!root) {
@@ -417,15 +452,23 @@ async function selectSerialPort() {
     const current = config.serial?.port;
     let ports;
     try {
-        ports = await listSerialPorts();
+        const enumerate = () => listSerialPorts();
+        ports = typeof vscode.window.withProgress === 'function'
+            ? await vscode.window.withProgress(
+                { location: vscode.ProgressLocation.Notification, title: 'STM32: 正在枚举串口...' },
+                enumerate
+            )
+            : await enumerate();
     } catch (error) {
         showError(`无法枚举串口: ${error.message}`);
         return;
     }
     ports.sort((left, right) => {
-        const leftTag = getPortTag(left) === 'CH340' ? 0 : getPortTag(left) === 'DAPLink' ? 1 : 2;
-        const rightTag = getPortTag(right) === 'CH340' ? 0 : getPortTag(right) === 'DAPLink' ? 1 : 2;
-        return leftTag - rightTag;
+        const rank = portRank(left) - portRank(right);
+        if (rank !== 0) {
+            return rank;
+        }
+        return String(left.port).localeCompare(String(right.port), undefined, { numeric: true });
     });
     if (ports.length === 0) {
         vscode.window.showWarningMessage('未检测到串口设备');
@@ -434,36 +477,39 @@ async function selectSerialPort() {
 
     const choices = ports.map((entry) => {
         const tag = getPortTag(entry);
+        const name = describePort(entry);
         return {
-            label: entry.port,
-            description: [tag || '虚拟/未知', entry.description, entry.manufacturer].filter(Boolean).join(' · '),
-            detail: [entry.vid && `VID ${entry.vid}`, entry.pid && `PID ${entry.pid}`].filter(Boolean).join(' '),
+            label: `${entry.port} - ${name}`,
+            description: [tag && tag !== name ? tag : '', entry.manufacturer].filter(Boolean).join(' · '),
+            detail: [entry.vid && `VID ${entry.vid}`, entry.pid && `PID ${entry.pid}`].filter(Boolean).join(' · '),
+            port: entry.port,
             picked: entry.port === current
         };
     });
 
-    choices.push({ label: '$(refresh) 重新扫描', description: '刷新串口列表' });
+    choices.push({ label: '$(refresh) 重新扫描', description: '刷新串口列表', refresh: true });
 
     const picked = await vscode.window.showQuickPick(choices, {
         placeHolder: '选择 STM32 串口',
-        matchOnDescription: true
+        matchOnDescription: true,
+        matchOnDetail: true
     });
     if (!picked) {
         return;
     }
-    if (picked.label === '$(refresh) 重新扫描') {
+    if (picked.refresh) {
         await selectSerialPort();
         return;
     }
 
     config.serial = {
         ...(config.serial || {}),
-        port: picked.label,
+        port: picked.port,
         baudRate: config.serial?.baudRate || DEFAULT_BAUD
     };
     saveProjectConfig(root, config);
     updateSerialItem();
-    vscode.window.showInformationMessage(`STM32 串口已选择: ${picked.label}`);
+    vscode.window.showInformationMessage(`STM32 串口已选择: ${picked.port} (${describePort(picked)})`);
 }
 
 async function selectBaudRate() {
@@ -1024,7 +1070,7 @@ async function newProject() {
             const cmake = fs.readFileSync(cmakePath, 'utf8').replace(/project\s*\(\s*[^\s)]+/i, `project(${targetName}`);
             fs.writeFileSync(cmakePath, cmake, 'utf8');
         }
-        const launchPath = path.join(destination, '.vscode', 'launch.json');
+        const launchPath = path.join(destination, '.vscode', 'launch.example.json');
         if (fs.existsSync(launchPath)) {
             const launch = fs.readFileSync(launchPath, 'utf8').replaceAll('stm32f103_can.elf', `${targetName}.elf`);
             fs.writeFileSync(launchPath, launch, 'utf8');
@@ -1142,35 +1188,6 @@ async function importKeil() {
     vscode.window.showInformationMessage(`Keil 工程信息已导入: ${targetName} (${files.length} 个文件, ${preset.bspId ? `BSP ${preset.bspId}` : '旧工程无 BSP，仅保留 device'})`);
 }
 
-function latestSourceMtime(root) {
-    let latest = 0;
-    const stack = [root];
-    while (stack.length > 0) {
-        const current = stack.pop();
-        let entries;
-        try {
-            entries = fs.readdirSync(current, { withFileTypes: true });
-        } catch {
-            continue;
-        }
-        for (const entry of entries) {
-            if (entry.name === 'build' || entry.name === 'Output' || entry.name === 'Listing' || entry.name === '.git') {
-                continue;
-            }
-            const fullPath = path.join(current, entry.name);
-            if (entry.isDirectory()) {
-                stack.push(fullPath);
-            } else if (SOURCE_EXTENSIONS.test(entry.name) || SOURCE_FILES.has(entry.name)) {
-                try {
-                    latest = Math.max(latest, fs.statSync(fullPath).mtimeMs);
-                } catch {
-                }
-            }
-        }
-    }
-    return latest;
-}
-
 async function debugProject() {
     const context = captureProjectContext();
     const root = context?.root;
@@ -1186,45 +1203,28 @@ async function debugProject() {
         return;
     }
     const elf = resolveBuildContext(root, config).elf;
-    const exists = fs.existsSync(elf);
-    const stale = exists && latestSourceMtime(root) > fs.statSync(elf).mtimeMs;
-    if (!exists || stale) {
-        const reason = exists ? 'ELF 已过期' : '未找到 ELF';
-        const choice = await vscode.window.showWarningMessage(
-            `${reason}，是否先编译再调试？`,
-            'Build and Debug',
-            '取消'
-        );
-        if (choice !== 'Build and Debug') {
-            return;
-        }
-        if (!isContextCurrent(context)) {
-            showError('工程或目标已改变，已取消本次调试；请重新确认后执行。');
-            return;
-        }
-        const built = await vscode.window.withProgress(
-            { location: vscode.ProgressLocation.Notification, title: 'STM32: 编译中...' },
-            async () => {
-                try {
-                    await execWorkflow(root, 'build');
-                    return true;
-                } catch (error) {
-                    showError(error.message);
-                    return false;
-                }
+    const built = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'STM32: 增量编译中...' },
+        async () => {
+            try {
+                await execWorkflow(root, 'build');
+                return true;
+            } catch (error) {
+                showError(error.message);
+                return false;
             }
-        );
-        if (!built) {
-            return;
         }
-        if (!isContextCurrent(context)) {
-            showError('编译期间工程或目标已改变，已取消本次调试；请重新确认后执行。');
-            return;
-        }
-        if (!fs.existsSync(elf)) {
-            showError(`编译后未找到 ELF: ${elf}`);
-            return;
-        }
+    );
+    if (!built) {
+        return;
+    }
+    if (!isContextCurrent(context)) {
+        showError('编译期间工程或目标已改变，已取消本次调试；请重新确认后执行。');
+        return;
+    }
+    if (!fs.existsSync(elf)) {
+        showError(`编译后未找到 ELF: ${elf}`);
+        return;
     }
     if (!isContextCurrent(context)) {
         showError('工程或目标已改变，已取消本次调试；请重新确认后执行。');
@@ -1361,6 +1361,9 @@ module.exports = {
         debugProject,
         openSerialMonitor,
         importKeil,
+        listSerialPorts,
+        selectSerialPort,
+        describePort,
         updateSizeItem,
         updateVisibility,
         getStatusSnapshot: () => ({

@@ -21,8 +21,16 @@ if (-not $toolsRoot) {
         }
     }
 }
-if (-not $toolsRoot) { $toolsRoot = 'D:\vs code\tools' }
+if (-not $toolsRoot) {
+    throw 'Toolchain root not found; set STM32_TOOLS_ROOT or put the portable CMake/Ninja tools on PATH'
+}
 $env:STM32_TOOLS_ROOT = $toolsRoot
+$env:Path = @(
+    (Join-Path $toolsRoot 'cmake\bin'),
+    (Join-Path $toolsRoot 'ninja'),
+    (Join-Path $toolsRoot 'gcc-arm-none-eabi\bin'),
+    $env:Path
+) -join ';'
 $cmake = Join-Path $toolsRoot 'cmake\bin\cmake.exe'
 $openocd = Join-Path $toolsRoot 'openocd\bin\openocd.exe'
 $openocdScripts = Join-Path $toolsRoot 'openocd\openocd\scripts'
@@ -135,7 +143,7 @@ function Assert-Bsp {
         return
     }
     $bspId = [string]$config.bsp
-    if ($bspId -match '[\\/]' -or $bspId -eq '.' -or $bspId -eq '..') {
+    if ($bspId -notmatch '^[A-Za-z0-9_-]+$') {
         throw "Invalid BSP id: $bspId"
     }
     $bspDir = Join-Path (Join-Path $ProjectRoot 'BSP') $bspId
@@ -144,6 +152,9 @@ function Assert-Bsp {
         throw "BSP descriptor not found: $descriptor"
     }
     $bsp = Get-Content -LiteralPath $descriptor -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ([string]$bsp.id -notmatch '^[A-Za-z0-9_-]+$') {
+        throw "Invalid BSP descriptor id: $($bsp.id)"
+    }
     if ([string]$bsp.id -ne $bspId) {
         throw "BSP id ($($bsp.id)) does not match directory ($bspId)"
     }
@@ -351,6 +362,17 @@ function Invoke-Flash {
             'stlink' { 'interface/stlink.cfg' }
             'jlink' { 'interface/jlink.cfg' }
             default { throw "Unknown flash probe: $probe" }
+        }
+    }
+    Assert-Tool $openocdScripts 'OpenOCD scripts directory'
+    foreach ($configFile in @($interfaceConfig, $openocdTarget)) {
+        $configFilePath = if ([System.IO.Path]::IsPathRooted($configFile)) {
+            $configFile
+        } else {
+            Join-Path $openocdScripts $configFile
+        }
+        if (-not (Test-Path -LiteralPath $configFilePath -PathType Leaf)) {
+            throw "OpenOCD config file not found: $configFilePath"
         }
     }
     $transport = if ($flashConfig -and $flashConfig.interface) { [string]$flashConfig.interface } else { 'swd' }

@@ -54,7 +54,7 @@ VS Code 也可以在 `develop32` Profile 设置中修改：
 "stm32Workflow.toolsRoot": "D:/your-tools"
 ```
 
-环境变量优先级高于 Profile 设置。`tasks.json`、`launch.json` 中的绝对路径仍是示例，换盘时需要同步修改；`stm32-workflow.ps1` 的构建/Flash/串口会自动使用 `STM32_TOOLS_ROOT`。
+环境变量优先级高于 Profile 设置。`tasks.json`、`launch.json` 不再随模板生成；静态调试配置仅作为 `.vscode/launch.example.json` 示例保留，需要时自行复制并同步路径。`stm32-workflow.ps1` 的构建/Flash/串口会自动使用 `STM32_TOOLS_ROOT`。
 
 ## 2. VS Code Profile
 
@@ -105,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 或者手动安装：
 
 ```powershell
-code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.6.vsix --force
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.8.vsix --force
 ```
 
 还需要安装：
@@ -245,9 +245,23 @@ program <elf> verify reset exit
 
 ### 3.4 调试
 
-点击状态栏 `Debug`，使用 `.vscode/launch.json` 中的 `DAPLink: STM32F103VE` 配置。
+点击状态栏 `Debug`（或 `Ctrl+Alt+D`）。扩展按 `stm32.project.json` 动态生成调试配置，不读取 `.vscode/launch.json`。
 
-如果 ELF 不存在或比源文件旧，扩展会提示并可以在调试前自动执行 `Build`。
+调试前总是先执行一次增量 `Build`；构建失败、构建期间切换工程或目标时不会启动调试。
+
+如果希望用 F5 调试，在 `develop32` Profile 的 `keybindings.json` 中加入：
+
+```json
+[
+    {
+        "key": "f5",
+        "command": "stm32Workflow.debug",
+        "when": "stm32Workflow.hasProject && !inDebugMode"
+    }
+]
+```
+
+模板与示例中的 `.vscode/launch.example.json` 只是可选的静态示例，不参与日常流程；需要静态 F5 时自行复制为 `launch.json` 并同步 ELF 路径。
 
 ### 3.4.1 SVD 外设寄存器
 
@@ -267,10 +281,11 @@ Doc/STM32F103xx.svd
 
 ### 3.4.2 RTT / SWO
 
-`launch.json` 额外提供：
+`stm32.project.json` 的 `debugConfig` 包含 `RTT` 或 `SWO` 时，状态栏 `Debug` 会启用对应解码器：
 
-- `DAPLink: STM32F103VE (RTT)`
-- `DAPLink: STM32F103VE (SWO)`
+- 普通：`DAPLink: STM32F103VE`
+- RTT：`debugConfig` 含 `RTT`
+- SWO：`debugConfig` 含 `SWO`
 
 RTT 需要目标固件集成 SEGGER RTT；SWO 需要固件打开 ITM/SWO 输出，并且探针支持 SWO。没有相应固件时，普通 Debug 配置仍可正常使用。
 
@@ -278,11 +293,13 @@ RTT 需要目标固件集成 SEGGER RTT；SWO 需要固件打开 ITM/SWO 输出�
 
 点击状态栏 `Select Port`：
 
-- 选择串口（显示设备名称、厂商和 VID/PID；CH340/DAPLink 优先）
+- 选择串口：列表按 `COMx - 设备名` 显示，例如 `COM3 - USB-SERIAL CH340`，右侧显示厂商与 `VID/PID`；CH340/DAPLink 排在最前
 - 选择波特率
-- 选择发送行尾：`None` / `CR` / `LF` / `CRLF`
+- 选择发送行尾：`None` / `CR` / `CRLF` / `LF`
 - 开关时间戳
 - 打开串口监视器
+
+枚举串口需要查询一次 Windows 设备信息，通常耗时数秒；列表底部可`重新扫描`。查询失败时提示具体错误，不会改动已保存的串口配置。
 
 串口监视器支持：
 
@@ -374,11 +391,11 @@ clean   清理构建目录
 serial  打开串口监视器
 ```
 
-脚本从 `stm32.project.json` 读取 target、build preset、BSP 和 OpenOCD target。工具链根目录解析顺序：项目 `toolsRoot` → `STM32_TOOLS_ROOT` → VS Code `stm32Workflow.toolsRoot` → 自动检测 `D:\vs code\tools` / `%USERPROFILE%\.stm32-tools` / `%LOCALAPPDATA%\STM32Tools`。
+脚本从 `stm32.project.json` 读取 target、build preset、BSP 和 OpenOCD target。工具链根目录解析顺序：项目 `toolsRoot` → `STM32_TOOLS_ROOT` → VS Code `stm32Workflow.toolsRoot` → 自动检测（PATH 中的 CMake/Ninja 布局、`%USERPROFILE%\.stm32-tools`、`%LOCALAPPDATA%\STM32Tools`）。显式配置（项目、环境变量、VS Code 设置）不会被静默替换；工具缺失时直接报出具体路径。
 
 ## 5. 本地扩展
 
-源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.6.vsix`。
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.8.vsix`。
 
 状态栏提供：
 
