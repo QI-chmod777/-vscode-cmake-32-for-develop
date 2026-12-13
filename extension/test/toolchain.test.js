@@ -3,7 +3,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { resolveToolsRoot, detectToolsRootFromPath, createToolchain, inspectTools } = require('../lib/toolchain');
+const { resolveToolsRoot, detectToolsRootFromPath, isToolchainRoot, createToolchain, inspectTools } = require('../lib/toolchain');
+
+function toolchainFiles(root) {
+    return [
+        path.join(root, 'cmake', 'bin', 'cmake.exe'),
+        path.join(root, 'ninja', 'ninja.exe'),
+        path.join(root, 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-gcc.exe')
+    ];
+}
 
 test('tools root priority is project -> env -> setting -> detected', () => {
     const existing = new Set(['C:\\project-tools', 'C:\\env-tools', 'C:\\setting-tools', 'C:\\detected']);
@@ -27,13 +35,33 @@ test('an explicit missing tools root is not silently replaced', () => {
     assert.equal(result, 'C:\\missing-project');
 });
 
-test('toolchain auto-detection uses a CMake/Ninja layout on PATH', () => {
+test('toolchain auto-detection only accepts a root that has CMake, Ninja and ARM GCC', () => {
     const cmakeBin = path.join('C:\\detected', 'cmake', 'bin');
-    const result = detectToolsRootFromPath(cmakeBin, (file) => {
-        return file === path.join(cmakeBin, 'cmake.exe')
-            || file === path.join('C:\\detected', 'ninja', 'ninja.exe');
+    const complete = new Set(toolchainFiles('C:\\detected'));
+    assert.equal(detectToolsRootFromPath(cmakeBin, (file) => complete.has(file)), 'C:\\detected');
+
+    const withoutGcc = new Set(complete);
+    withoutGcc.delete(path.join('C:\\detected', 'gcc-arm-none-eabi', 'bin', 'arm-none-eabi-gcc.exe'));
+    assert.equal(detectToolsRootFromPath(cmakeBin, (file) => withoutGcc.has(file)), '');
+});
+
+test('a directory without the build tools is not treated as a toolchain', () => {
+    assert.equal(isToolchainRoot('C:\\tools', () => true), true);
+    assert.equal(isToolchainRoot('C:\\tools', () => false), false);
+    assert.equal(isToolchainRoot('', () => true), false);
+
+    const result = resolveToolsRoot({
+        detectedRoot: 'C:\\detected',
+        defaults: ['C:\\documented-default', 'C:\\user-default'],
+        exists: (candidate) => candidate === 'C:\\documented-default'
     });
-    assert.equal(result, 'C:\\detected');
+    assert.equal(result, '');
+
+    const usable = resolveToolsRoot({
+        defaults: ['C:\\documented-default', 'C:\\user-default'],
+        exists: (file) => toolchainFiles('C:\\user-default').includes(file)
+    });
+    assert.equal(usable, 'C:\\user-default');
 });
 
 test('toolchain paths share one root', () => {

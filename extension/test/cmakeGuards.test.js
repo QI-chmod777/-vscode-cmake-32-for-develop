@@ -83,7 +83,8 @@ test('every project keeps the v0.8.7 CMake guarantees', () => {
         assert.equal(debug.cacheVariables.BSP_ID, cmakeLists.match(/set\(BSP_ID "([^"]+)"/)[1], `${label}: preset BSP_ID must match the CMake default`);
 
         assert.ok(toolchain.includes('CMAKE_MAKE_PROGRAM'), `${label}: toolchain must resolve Ninja explicitly`);
-        assert.ok(toolchain.includes('fix STM32_TOOLS_ROOT'), `${label}: toolchain must report a wrong tools root`);
+        assert.ok(toolchain.includes('STM32 toolchain incomplete'), `${label}: toolchain must fail with one consolidated message`);
+        assert.ok(toolchain.includes('STM32_DEFAULT_TOOLS_ROOT'), `${label}: toolchain must support the documented default directory`);
 
         for (const linker of fs.readdirSync(path.join(root, 'ld')).filter((name) => name.endsWith('.ld'))) {
             const text = fs.readFileSync(path.join(root, 'ld', linker), 'utf8');

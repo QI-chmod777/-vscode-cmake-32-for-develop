@@ -8,19 +8,23 @@ set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
 set(TOOLCHAIN_PREFIX arm-none-eabi-)
+set(STM32_DEFAULT_TOOLS_ROOT "D:/vs code/tools")
+set(TOOLCHAIN_ROOT "")
+set(NINJA_HINTS "")
+
 if(DEFINED ENV{STM32_TOOLS_ROOT} AND NOT "$ENV{STM32_TOOLS_ROOT}" STREQUAL "")
   set(TOOLCHAIN_ROOT "$ENV{STM32_TOOLS_ROOT}/gcc-arm-none-eabi/bin")
   set(NINJA_HINTS "$ENV{STM32_TOOLS_ROOT}/ninja")
-  if(NOT EXISTS "${TOOLCHAIN_ROOT}/${TOOLCHAIN_PREFIX}gcc.exe")
-    message(FATAL_ERROR "arm-none-eabi-gcc not found at ${TOOLCHAIN_ROOT}/${TOOLCHAIN_PREFIX}gcc.exe; fix STM32_TOOLS_ROOT")
-  endif()
+elseif(EXISTS "${STM32_DEFAULT_TOOLS_ROOT}/gcc-arm-none-eabi/bin/${TOOLCHAIN_PREFIX}gcc.exe"
+       AND EXISTS "${STM32_DEFAULT_TOOLS_ROOT}/ninja/ninja.exe"
+       AND EXISTS "${STM32_DEFAULT_TOOLS_ROOT}/cmake/bin/cmake.exe")
+  set(TOOLCHAIN_ROOT "${STM32_DEFAULT_TOOLS_ROOT}/gcc-arm-none-eabi/bin")
+  set(NINJA_HINTS "${STM32_DEFAULT_TOOLS_ROOT}/ninja")
 else()
   find_program(ARM_NONE_EABI_GCC NAMES arm-none-eabi-gcc.exe arm-none-eabi-gcc)
-  if(NOT ARM_NONE_EABI_GCC)
-    message(FATAL_ERROR "arm-none-eabi-gcc not found; set STM32_TOOLS_ROOT or add the toolchain to PATH")
+  if(ARM_NONE_EABI_GCC)
+    get_filename_component(TOOLCHAIN_ROOT "${ARM_NONE_EABI_GCC}" DIRECTORY)
   endif()
-  get_filename_component(TOOLCHAIN_ROOT "${ARM_NONE_EABI_GCC}" DIRECTORY)
-  set(NINJA_HINTS)
 endif()
 
 if(NINJA_HINTS)
@@ -28,8 +32,21 @@ if(NINJA_HINTS)
 else()
   find_program(CMAKE_MAKE_PROGRAM NAMES ninja.exe ninja)
 endif()
+
+set(STM32_MISSING_TOOLS "")
+if(NOT EXISTS "${TOOLCHAIN_ROOT}/${TOOLCHAIN_PREFIX}gcc.exe")
+  list(APPEND STM32_MISSING_TOOLS "arm-none-eabi-gcc (${TOOLCHAIN_ROOT}/${TOOLCHAIN_PREFIX}gcc.exe)")
+endif()
 if(NOT CMAKE_MAKE_PROGRAM)
-  message(FATAL_ERROR "ninja not found; set STM32_TOOLS_ROOT or add ninja to PATH")
+  list(APPEND STM32_MISSING_TOOLS "ninja")
+endif()
+if(STM32_MISSING_TOOLS)
+  list(JOIN STM32_MISSING_TOOLS ", " STM32_MISSING_TOOLS_TEXT)
+  message(FATAL_ERROR
+    "STM32 toolchain incomplete: missing ${STM32_MISSING_TOOLS_TEXT}. "
+    "Set STM32_TOOLS_ROOT, add the tools to PATH, or install them to ${STM32_DEFAULT_TOOLS_ROOT} "
+    "(layout: cmake/bin, ninja, gcc-arm-none-eabi/bin, openocd/bin + openocd/openocd/scripts). "
+    "Any following CMake errors about CMAKE_MAKE_PROGRAM or the compilers are consequences of this.")
 endif()
 
 set(CMAKE_C_COMPILER   "${TOOLCHAIN_ROOT}/${TOOLCHAIN_PREFIX}gcc.exe")

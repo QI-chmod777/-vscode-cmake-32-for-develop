@@ -4,6 +4,19 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
+const BUILD_TOOLS = [
+    ['cmake', 'bin', 'cmake.exe'],
+    ['ninja', 'ninja.exe'],
+    ['gcc-arm-none-eabi', 'bin', 'arm-none-eabi-gcc.exe']
+];
+
+function isToolchainRoot(root, exists = fs.existsSync) {
+    if (!root) {
+        return false;
+    }
+    return BUILD_TOOLS.every((parts) => exists(path.join(root, ...parts)));
+}
+
 function resolveToolsRoot(options) {
     const exists = options.exists || fs.existsSync;
     const explicit = [options.projectRoot, options.envRoot, options.settingRoot].find(Boolean);
@@ -13,7 +26,9 @@ function resolveToolsRoot(options) {
         return explicit;
     }
     const candidates = [options.detectedRoot, ...(options.defaults || [])].filter(Boolean);
-    return candidates.find((candidate) => exists(candidate)) || candidates[0] || '';
+    // A directory that merely exists is not a toolchain; an unusable guess would
+    // surface later as a missing-tool error for a path the user never configured.
+    return candidates.find((candidate) => isToolchainRoot(candidate, exists)) || '';
 }
 
 function detectToolsRootFromPath(pathValue = process.env.PATH, exists = fs.existsSync) {
@@ -22,7 +37,7 @@ function detectToolsRootFromPath(pathValue = process.env.PATH, exists = fs.exist
             continue;
         }
         const candidate = path.resolve(directory, '..', '..');
-        if (exists(path.join(candidate, 'ninja', 'ninja.exe'))) {
+        if (isToolchainRoot(candidate, exists)) {
             return candidate;
         }
     }
@@ -85,4 +100,4 @@ async function inspectTools(definitions, options = {}) {
     return results;
 }
 
-module.exports = { resolveToolsRoot, detectToolsRootFromPath, createToolchain, inspectTools };
+module.exports = { resolveToolsRoot, detectToolsRootFromPath, isToolchainRoot, createToolchain, inspectTools };

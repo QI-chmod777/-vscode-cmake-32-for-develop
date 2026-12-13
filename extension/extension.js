@@ -15,6 +15,8 @@ const { parseSizeSections, computeSize } = require('./lib/size');
 
 const DEFAULT_BAUD = 115200;
 const SERIAL_ENUMERATION_TIMEOUT = 30000;
+const DEFAULT_TOOLS_ROOT = 'D:\\vs code\\tools';
+const TOOLCHAIN_HINT = '未找到工具链：请设置环境变量 STM32_TOOLS_ROOT 或 VS Code 设置 stm32Workflow.toolsRoot，或把 CMake / Ninja / ARM GCC 加入 PATH（推荐目录 D:\\vs code\\tools）';
 const warnedConfigRoots = new Set();
 
 let terminal;
@@ -175,6 +177,7 @@ function getToolsRoot(root = getProjectRoot()) {
         settingRoot: vscode.workspace.getConfiguration('stm32Workflow').get('toolsRoot'),
         detectedRoot: detectToolsRootFromPath(process.env.PATH),
         defaults: [
+            DEFAULT_TOOLS_ROOT,
             path.join(process.env.USERPROFILE || os.homedir(), '.stm32-tools'),
             path.join(process.env.LOCALAPPDATA || '', 'STM32Tools')
         ]
@@ -276,6 +279,11 @@ function runAction(action) {
     if ((action === 'build' || action === 'flash') && !getBuildGuard(root, context.config)) {
         return;
     }
+    const resolvedToolsRoot = getToolsRoot(root);
+    if (!resolvedToolsRoot) {
+        showError(TOOLCHAIN_HINT);
+        return;
+    }
 
     if (terminal && terminal.exitStatus === undefined) {
         terminal.dispose();
@@ -292,7 +300,7 @@ function runAction(action) {
         return;
     }
     terminal.show();
-    const toolsRoot = getToolsRoot(root).replace(/'/g, "''");
+    const toolsRoot = resolvedToolsRoot.replace(/'/g, "''");
     const workflowScript = getWorkflowScript(root);
     if (!fs.existsSync(workflowScript)) {
         showError(`工作流脚本不存在: ${workflowScript}`);
@@ -306,6 +314,11 @@ function runAction(action) {
 
 function execWorkflow(root, action) {
     return new Promise((resolve, reject) => {
+        const toolsRoot = getToolsRoot(root);
+        if (!toolsRoot) {
+            reject(new Error(TOOLCHAIN_HINT));
+            return;
+        }
         const workflowScript = getWorkflowScript(root);
         if (!fs.existsSync(workflowScript)) {
             reject(new Error(`workflow script not found: ${workflowScript}`));
@@ -316,7 +329,7 @@ function execWorkflow(root, action) {
             cwd: root,
             windowsHide: true,
             maxBuffer: 10 * 1024 * 1024,
-            env: { ...process.env, STM32_TOOLS_ROOT: getToolsRoot(root) }
+            env: { ...process.env, STM32_TOOLS_ROOT: toolsRoot }
         });
         if (outputChannel) {
             child.stdout.on('data', (chunk) => outputChannel.append(chunk.toString()));
@@ -594,6 +607,11 @@ function openSerialMonitor() {
         showError('请先选择串口');
         return;
     }
+    const resolvedToolsRoot = getToolsRoot(root);
+    if (!resolvedToolsRoot) {
+        showError(TOOLCHAIN_HINT);
+        return;
+    }
     if (serialTerminal && serialTerminal.exitStatus === undefined) {
         serialTerminal.dispose();
     }
@@ -603,7 +621,7 @@ function openSerialMonitor() {
         shellPath: process.platform === 'win32' ? 'powershell.exe' : undefined
     });
     serialTerminal.show();
-    const toolsRoot = getToolsRoot(root).replace(/'/g, "''");
+    const toolsRoot = resolvedToolsRoot.replace(/'/g, "''");
     const workflowScript = getWorkflowScript(root);
     if (!fs.existsSync(workflowScript)) {
         showError(`工作流脚本不存在: ${workflowScript}`);
@@ -673,6 +691,12 @@ function updateEnvironmentItem() {
     if (!environmentItem) {
         return;
     }
+    if (!getToolsRoot()) {
+        environmentItem.text = '$(warning) STM32 Env';
+        environmentItem.tooltip = TOOLCHAIN_HINT;
+        environmentItem.show();
+        return;
+    }
     const missing = getToolChecks().filter((item) => !fs.existsSync(item.path));
     if (missing.length > 0) {
         environmentItem.text = '$(warning) STM32 Env';
@@ -690,6 +714,12 @@ async function checkEnvironment() {
     const root = getProjectRoot();
     outputChannel.clear();
     outputChannel.appendLine('STM32 Workflow environment');
+    if (!getToolsRoot(root)) {
+        outputChannel.appendLine(`[MISS] 工具链: ${TOOLCHAIN_HINT}`);
+        outputChannel.show(true);
+        updateEnvironmentItem();
+        return;
+    }
     const results = await inspectTools(getToolChecks(root));
     if (!sameRoot(getProjectRoot(), root)) {
         return;
@@ -1202,6 +1232,23 @@ async function debugProject() {
     if (!getBuildGuard(root, config)) {
         return;
     }
+    const toolsRoot = getToolsRoot(root);
+    if (!toolsRoot) {
+        showError(TOOLCHAIN_HINT);
+        return;
+    }
+    const tools = getToolchain(root);
+    for (const [name, file] of [['ARM GDB', tools.gdb], ['OpenOCD', tools.openocd]]) {
+        if (!fs.existsSync(file)) {
+            showError(`调试需要 ${name}，但未找到: ${file}`);
+            return;
+        }
+    }
+    if (vscode.extensions && typeof vscode.extensions.getExtension === 'function'
+        && !vscode.extensions.getExtension('marus25.cortex-debug')) {
+        showError('未安装 marus25.cortex-debug 扩展，无法启动调试');
+        return;
+    }
     const elf = resolveBuildContext(root, config).elf;
     const built = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'STM32: 增量编译中...' },
@@ -1238,10 +1285,10 @@ async function debugProject() {
         }
         const mode = /RTT/i.test(config.debugConfig || '') ? 'rtt'
             : /SWO/i.test(config.debugConfig || '') ? 'swo' : 'plain';
-        const debugConfiguration = buildDebugConfiguration(root, config, getToolchain(root), mode);
+        const debugConfiguration = buildDebugConfiguration(root, config, tools, mode);
         const started = await vscode.debug.startDebugging(folder, debugConfiguration);
         if (!started) {
-            showError(`调试配置启动失败: ${debugConfiguration.name} (${debugConfiguration.executable})`);
+            showError(`调试配置启动失败: ${debugConfiguration.name} (${debugConfiguration.executable})；请确认已安装 marus25.cortex-debug、调试探针已连接且目标板已上电`);
         }
     } catch (error) {
         showError(`调试启动失败: ${error.message}`);
@@ -1369,7 +1416,10 @@ module.exports = {
         getStatusSnapshot: () => ({
             project: projectItem ? projectItem.text : undefined,
             target: targetItem ? targetItem.text : undefined,
-            size: sizeItem ? sizeItem.text : undefined
+            size: sizeItem ? sizeItem.text : undefined,
+            environment: environmentItem
+                ? { text: environmentItem.text, tooltip: environmentItem.tooltip, visible: environmentItem.visible }
+                : undefined
         })
     }
 };

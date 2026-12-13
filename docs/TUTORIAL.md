@@ -21,13 +21,13 @@ D:\vs code\tools\
    └─ stm32-workflow.ps1
 ```
 
-已验证版本：
+已验证版本（括号内为最低要求）：
 
-- CMake 4.5.1
-- Ninja 1.13.2
-- xPack GNU Arm Embedded GCC 15.2.1
-- xPack OpenOCD 0.12.0+dev
-- VS Code 1.150.0
+- CMake 4.5.1（≥ 3.22：工程 `cmake_minimum_required`，使用 preset schema 3）
+- Ninja 1.13.2（生成器固定为 Ninja）
+- xPack GNU Arm Embedded GCC 15.2.1（链接脚本使用 `(READONLY)` 输出段属性，需要支持该属性的 binutils；本机验证 ld 2.45.1，旧版本未验证）
+- xPack OpenOCD 0.12.0+dev（必须是 `openocd\bin\openocd.exe` + `openocd\openocd\scripts` 布局；官方安装包的 `share\openocd\scripts` 不兼容）
+- VS Code 1.150.0（扩展要求 ≥ 1.80）
 
 ### 1.2 下载地址
 
@@ -38,9 +38,18 @@ D:\vs code\tools\
 
 解压后保持上面的目录结构即可。
 
-### 1.3 环境变量
+### 1.3 工具链如何被找到
 
-默认脚本使用 `D:\vs code\tools`。如果放在其他位置：
+按顺序查找，显式配置不会被静默替换：
+
+1. 工程 `stm32.project.json` 的 `toolsRoot`
+2. 环境变量 `STM32_TOOLS_ROOT`
+3. VS Code 设置 `stm32Workflow.toolsRoot`
+4. 自动探测：PATH 中的 CMake/Ninja/ARM GCC 布局 → `D:\vs code\tools` → `%USERPROFILE%\.stm32-tools` → `%LOCALAPPDATA%\STM32Tools`
+
+自动探测只接受同时包含 `cmake\bin\cmake.exe`、`ninja\ninja.exe`、`gcc-arm-none-eabi\bin\arm-none-eabi-gcc.exe` 的目录；都找不到时命令会提示如何配置，而不会退回到一个不存在的路径。
+
+因此工具装在 `D:\vs code\tools` 时无需任何配置；放在其他位置时设置环境变量：
 
 ```powershell
 $env:STM32_TOOLS_ROOT = 'D:\your-tools'
@@ -54,7 +63,7 @@ VS Code 也可以在 `develop32` Profile 设置中修改：
 "stm32Workflow.toolsRoot": "D:/your-tools"
 ```
 
-环境变量优先级高于 Profile 设置。`tasks.json`、`launch.json` 不再随模板生成；静态调试配置仅作为 `.vscode/launch.example.json` 示例保留，需要时自行复制并同步路径。`stm32-workflow.ps1` 的构建/Flash/串口会自动使用 `STM32_TOOLS_ROOT`。
+环境变量优先级高于 Profile 设置。`tasks.json`、`launch.json` 不再随模板生成；静态调试配置仅作为 `.vscode/launch.example.json` 示例保留，需要时自行复制并同步路径。`stm32-workflow.ps1` 的构建/Flash/串口会自动使用解析到的工具链根目录。
 
 ## 2. VS Code Profile
 
@@ -78,23 +87,25 @@ Profile 的存储位置类似：
 
 1. 在 `develop32` Profile 下执行 `Preferences: Open Profile Settings (JSON)`
 2. 将 `profiles/develop32/settings.json` 的内容复制进去
-3. 工具链不在默认目录时，设置 `stm32Workflow.toolsRoot`，并把 `C_Cpp.default.compilerPath` 指向 `arm-none-eabi-gcc.exe`
+3. 工具链不在默认目录时，设置 `stm32Workflow.toolsRoot`（或使用环境变量 `STM32_TOOLS_ROOT`）
 
 关键设置：
 
 ```json
 {
   "cmake.useCMakePresets": "always",
-  "cmake.configureOnOpen": false,
+  "cmake.configureOnOpen": true,
   "stm32Workflow.toolsRoot": "",
-  "cmake.generator": "Ninja",
-  "cmake.buildDirectory": "${workspaceFolder}/build/${buildType}",
-  "C_Cpp.default.compilerPath": "D:/vs code/tools/gcc-arm-none-eabi/bin/arm-none-eabi-gcc.exe",
-  "C_Cpp.default.intelliSenseMode": "windows-gcc-arm"
+  "C_Cpp.default.intelliSenseMode": "windows-gcc-arm",
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools"
 }
 ```
 
+IntelliSense 由 CMake Tools 依据实际构建生成的 `compile_commands.json` 提供，不要再单独维护 `C_Cpp.default.compilerPath` 或芯片宏，否则切换 BSP 后容易与实际编译不一致。
+
 ### 2.3 安装扩展
+
+先确认 `code` 命令行可用（`code --version`）；系统级安装的 VS Code 需要把其 `bin` 目录加入 PATH。
 
 在仓库根目录执行：
 
@@ -105,18 +116,19 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 或者手动安装：
 
 ```powershell
-code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.8.vsix --force
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.9.vsix --force
 ```
 
-还需要安装：
+还需要在 `develop32` Profile 中安装：
 
 ```text
 ms-vscode.cpptools
 ms-vscode.cmake-tools
 marus25.cortex-debug
+mcu-debug.peripheral-viewer   # SVD 外设寄存器视图，可选
 ```
 
-完整扩展清单见 `profiles/develop32/extensions.txt`。
+`profiles/develop32/extensions.txt` 是作者本机的完整扩展快照（含无关插件），不要整份照装。
 
 ## 3. 打开模板工程
 
@@ -395,7 +407,7 @@ serial  打开串口监视器
 
 ## 5. 本地扩展
 
-源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.8.vsix`。
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.9.vsix`。
 
 状态栏提供：
 

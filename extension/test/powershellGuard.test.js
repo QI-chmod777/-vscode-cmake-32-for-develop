@@ -21,7 +21,10 @@ function run(action, root) {
         timeout: 60000,
         env: { ...process.env, STM32_TOOLS_ROOT: process.env.STM32_TOOLS_ROOT || 'D:\\vs code\\tools' }
     });
-    return { code: result.status, output: `${result.stdout || ''}${result.stderr || ''}`.replace(/\r?\n *\+? */g, '').replace(/ {2,}/g, ' ') };
+    const raw = `${result.stdout || ''}${result.stderr || ''}`;
+    // PowerShell wraps Write-Error at the console width, and the wrap position
+    // depends on the path length, so assertions run against a whitespace-free copy.
+    return { code: result.status, output: raw, compact: raw.replace(/\s+/g, '') };
 }
 
 function writeBsp(root, id) {
@@ -48,8 +51,8 @@ test('PowerShell rejects a BSP directory without a bsp field before CMake', () =
         fs.writeFileSync(path.join(root, 'stm32.project.json'), JSON.stringify({ name: 'demo', device: 'STM32F103VE', buildPreset: 'debug' }));
         const result = run('build', root);
         assert.equal(result.code, 1);
-        assert.match(result.output, /BSP directory exists but stm32\.project\.json has no bsp field/i);
-        assert.doesNotMatch(result.output, /==> cmake/);
+        assert.match(result.compact, /BSPdirectoryexistsbutstm32\.project\.jsonhasnobspfield/i);
+        assert.doesNotMatch(result.compact, /==>cmake/);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
@@ -61,9 +64,9 @@ test('PowerShell reports a missing explicit BSP descriptor with its path', () =>
         fs.writeFileSync(path.join(root, 'stm32.project.json'), JSON.stringify({ name: 'demo', device: 'STM32F103VE', bsp: 'MISSING', buildPreset: 'debug' }));
         const result = run('build', root);
         assert.equal(result.code, 1);
-        assert.match(result.output, /BSP descriptor not found/i);
-        assert.match(result.output, /MISSING[\\/]bsp\.json/i);
-        assert.doesNotMatch(result.output, /==> cmake/);
+        assert.match(result.compact, /BSPdescriptornotfound/i);
+        assert.match(result.compact, /MISSING[\\/]bsp\.json/i);
+        assert.doesNotMatch(result.compact, /==>cmake/);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
@@ -75,8 +78,8 @@ test('PowerShell legacy build does not pass -DBSP_ID', () => {
         fs.writeFileSync(path.join(root, 'stm32.project.json'), JSON.stringify({ name: 'legacy', device: 'STM32F103VE', buildPreset: 'debug' }));
         const result = run('build', root);
         assert.equal(result.code, 1);
-        assert.match(result.output, /==> cmake --preset debug/);
-        assert.doesNotMatch(result.output, /-DBSP_ID/);
+        assert.match(result.compact, /==>cmake--presetdebug/);
+        assert.doesNotMatch(result.compact, /-DBSP_ID/);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
@@ -88,7 +91,7 @@ test('PowerShell clean rejects an out-of-tree bsp id before deleting anything', 
         fs.writeFileSync(path.join(root, 'stm32.project.json'), JSON.stringify({ name: 'demo', device: 'STM32F103VE', bsp: '..\\evil', buildPreset: 'debug' }));
         const result = run('clean', root);
         assert.equal(result.code, 1);
-        assert.match(result.output, /Invalid BSP id/i);
+        assert.match(result.compact, /InvalidBSPid/i);
         assert.equal(fs.existsSync(path.join(root, 'build')), false);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
@@ -103,20 +106,20 @@ test('PowerShell build rejects conflicting device, openocdTarget and invalid mod
         fs.writeFileSync(configPath, JSON.stringify({ name: 'demo', device: 'STM32F103C8', bsp: 'STM32F103VE', buildPreset: 'debug' }));
         let result = run('build', root);
         assert.equal(result.code, 1);
-        assert.match(result.output, /Configured device.*does not match BSP/i);
-        assert.doesNotMatch(result.output, /==> cmake/);
+        assert.match(result.compact, /Configureddevice.*doesnotmatchBSP/i);
+        assert.doesNotMatch(result.compact, /==>cmake/);
 
         fs.writeFileSync(configPath, JSON.stringify({ name: 'demo', device: 'STM32F103VE', bsp: 'STM32F103VE', openocdTarget: 'target/stm32f4x.cfg', buildPreset: 'debug' }));
         result = run('build', root);
         assert.equal(result.code, 1);
-        assert.match(result.output, /Configured openocdTarget/i);
-        assert.match(result.output, /does not match BSP/i);
-        assert.doesNotMatch(result.output, /==> cmake/);
+        assert.match(result.compact, /ConfiguredopenocdTarget/i);
+        assert.match(result.compact, /doesnotmatchBSP/i);
+        assert.doesNotMatch(result.compact, /==>cmake/);
 
         fs.writeFileSync(configPath, JSON.stringify({ name: 'demo', device: 'STM32F103VE_BAD', buildPreset: 'debug', bsp: 'STM32F103VE' }));
         result = run('build', root);
         assert.equal(result.code, 1);
-        assert.match(result.output, /Configured device.*does not match BSP/i);
+        assert.match(result.compact, /Configureddevice.*doesnotmatchBSP/i);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
@@ -130,9 +133,9 @@ test('PowerShell refuses corrupt stm32.project.json without rewriting it', () =>
         fs.writeFileSync(configPath, original);
         const result = run('build', root);
         assert.equal(result.code, 1);
-        assert.match(result.output, /stm32-workflow\.ps1/);
+        assert.match(result.compact, /stm32-workflow\.ps1/);
         assert.equal(fs.readFileSync(configPath, 'utf8'), original);
-        assert.doesNotMatch(result.output, /==> cmake/);
+        assert.doesNotMatch(result.compact, /==>cmake/);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }

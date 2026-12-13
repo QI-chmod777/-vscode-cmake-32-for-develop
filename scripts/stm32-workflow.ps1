@@ -11,18 +11,26 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $OutputEncoding = [Console]::OutputEncoding
 
+$defaultToolsRoot = 'D:\vs code\tools'
 $toolsRoot = $env:STM32_TOOLS_ROOT
 if (-not $toolsRoot) {
     $cmakeCommand = Get-Command cmake.exe -ErrorAction SilentlyContinue
     if ($cmakeCommand) {
         $candidate = Split-Path (Split-Path (Split-Path $cmakeCommand.Source -Parent) -Parent) -Parent
-        if (Test-Path -LiteralPath (Join-Path $candidate 'ninja\ninja.exe')) {
+        if ((Test-Path -LiteralPath (Join-Path $candidate 'ninja\ninja.exe')) -and
+            (Test-Path -LiteralPath (Join-Path $candidate 'gcc-arm-none-eabi\bin\arm-none-eabi-gcc.exe'))) {
             $toolsRoot = $candidate
         }
     }
 }
+if (-not $toolsRoot -and
+    (Test-Path -LiteralPath (Join-Path $defaultToolsRoot 'cmake\bin\cmake.exe')) -and
+    (Test-Path -LiteralPath (Join-Path $defaultToolsRoot 'ninja\ninja.exe')) -and
+    (Test-Path -LiteralPath (Join-Path $defaultToolsRoot 'gcc-arm-none-eabi\bin\arm-none-eabi-gcc.exe'))) {
+    $toolsRoot = $defaultToolsRoot
+}
 if (-not $toolsRoot) {
-    throw 'Toolchain root not found; set STM32_TOOLS_ROOT or put the portable CMake/Ninja tools on PATH'
+    throw "Toolchain root not found; set STM32_TOOLS_ROOT, add CMake/Ninja/ARM GCC to PATH, or install the tools to $defaultToolsRoot"
 }
 $env:STM32_TOOLS_ROOT = $toolsRoot
 $env:Path = @(

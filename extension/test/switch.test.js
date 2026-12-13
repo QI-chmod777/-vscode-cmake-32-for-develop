@@ -7,6 +7,36 @@ const os = require('os');
 const path = require('path');
 const Module = require('module');
 
+// Commands now refuse to run without a usable toolchain, so the tests provide
+// one instead of depending on the machine that runs them.
+function makeToolchainRoot() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stm32-switch-tools-'));
+    for (const relative of [
+        path.join('cmake', 'bin', 'cmake.exe'),
+        path.join('ninja', 'ninja.exe'),
+        path.join('gcc-arm-none-eabi', 'bin', 'arm-none-eabi-gcc.exe'),
+        path.join('gcc-arm-none-eabi', 'bin', 'arm-none-eabi-gdb.exe'),
+        path.join('gcc-arm-none-eabi', 'bin', 'arm-none-eabi-size.exe'),
+        path.join('openocd', 'bin', 'openocd.exe')
+    ]) {
+        fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+        fs.writeFileSync(path.join(root, relative), 'x');
+    }
+    return root;
+}
+
+const originalToolsRoot = process.env.STM32_TOOLS_ROOT;
+const fakeToolsRoot = makeToolchainRoot();
+process.env.STM32_TOOLS_ROOT = fakeToolsRoot;
+test.after(() => {
+    if (originalToolsRoot === undefined) {
+        delete process.env.STM32_TOOLS_ROOT;
+    } else {
+        process.env.STM32_TOOLS_ROOT = originalToolsRoot;
+    }
+    fs.rmSync(fakeToolsRoot, { recursive: true, force: true });
+});
+
 function makeWorkspace(projects) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stm32-switch-'));
     const result = { root, projects: {} };
