@@ -1,6 +1,6 @@
 # STM32 Workflow 扩展源码
 
-版本：`0.8.5`
+版本：`0.8.6`
 
 ## 文件
 
@@ -39,7 +39,7 @@ Build  Flash  Clean  Debug  🔌 Select Port
 powershell -ExecutionPolicy Bypass -File .\scripts\build-extension.ps1
 ```
 
-或者使用已有的 `packages/stm32-workflow-0.8.5.vsix`。
+或者使用已有的 `packages/stm32-workflow-0.8.6.vsix`。
 
 ## 脚本路径
 

@@ -53,3 +53,23 @@ test('mergeKeilConfig keeps an existing project name', () => {
     assert.equal(result.config.device, 'STM32F103VE');
     assert.equal(result.config.bsp, 'STM32F103VE');
 });
+
+test('mergeKeilConfig never invents bsp for a legacy preset', () => {
+    const preset = {
+        device: 'STM32F103VE',
+        openocdTarget: 'target/stm32f1x.cfg',
+        flash: 524288,
+        ram: 65536,
+        svdFile: 'Doc/STM32F103xx.svd'
+    };
+    const result = mergeKeilConfig({
+        name: 'legacy',
+        device: 'STM32F103VET6',
+        buildPreset: 'debug',
+        custom: { keep: true }
+    }, { targetName: 'keil_target' }, preset);
+    assert.equal(result.config.bsp, undefined);
+    assert.equal(result.config.device, 'STM32F103VET6');
+    assert.equal(result.config.buildPreset, 'debug');
+    assert.deepEqual(result.config.custom, { keep: true });
+});

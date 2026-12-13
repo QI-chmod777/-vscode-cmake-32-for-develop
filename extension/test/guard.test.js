@@ -28,6 +28,29 @@ function makeRoot() {
     return fs.mkdtempSync(path.join(os.tmpdir(), 'stm32-guard-'));
 }
 
+function writeBsp(root, id, overrides = {}) {
+    const dir = path.join(root, 'BSP', id);
+    fs.mkdirSync(dir, { recursive: true });
+    const descriptor = {
+        id,
+        vendor: 'ST',
+        family: 'STM32F1',
+        core: 'cortex-m3',
+        library: 'SPL',
+        memory: { flash: 524288, ram: 65536 },
+        openocd: { target: 'target/stm32f1x.cfg' },
+        ...overrides
+    };
+    fs.writeFileSync(path.join(dir, 'bsp.json'), JSON.stringify(descriptor));
+    fs.writeFileSync(path.join(dir, 'bsp.cmake'), [
+        'set(BSP_MCU_FLAGS -mcpu=cortex-m3 -mthumb)',
+        'set(BSP_SOURCES startup.S)',
+        'set(BSP_INCLUDE_DIRS inc)',
+        'set(BSP_DEFINITIONS STM32F10X_HD)',
+        'set(BSP_LINKER_SCRIPT link.ld)'
+    ].join('\n'));
+}
+
 test('BSP directory with invalid descriptor produces no selectable target and clear error', () => {
     const root = makeRoot();
     try {
@@ -74,6 +97,51 @@ test('corrupt project config falls back and reports a clear error', () => {
         const config = guard.getProjectConfig(root);
         assert.equal(config.buildPreset, 'debug');
         assert.ok(errors.some((message) => message.includes('解析失败')));
+        assert.equal(guard.getBuildGuard(root, config), undefined);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('BSP directory without a bsp field is rejected before CMake', () => {
+    const root = makeRoot();
+    try {
+        writeBsp(root, 'STM32F103VE');
+        const errors = [];
+        const guard = loadExtension(errors);
+        const config = { device: 'STM32F103VE', buildPreset: 'debug' };
+        assert.equal(guard.getBuildGuard(root, config), undefined);
+        assert.ok(errors.some((message) => message.includes('缺少 bsp 字段')));
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('explicit bsp with a missing descriptor reports the exact path', () => {
+    const root = makeRoot();
+    try {
+        fs.mkdirSync(path.join(root, 'BSP'), { recursive: true });
+        const errors = [];
+        const guard = loadExtension(errors);
+        const config = { device: 'STM32F103VE', bsp: 'MISSING', buildPreset: 'debug' };
+        assert.equal(guard.getBuildGuard(root, config), undefined);
+        assert.ok(errors.some((message) => message.includes(path.join(root, 'BSP', 'MISSING', 'bsp.json'))));
+        assert.ok(errors.some((message) => message.includes('不会自动修改')));
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('device, bsp and OpenOCD conflicts are rejected with both values', () => {
+    const root = makeRoot();
+    try {
+        writeBsp(root, 'STM32F103VE');
+        const errors = [];
+        const guard = loadExtension(errors);
+        assert.equal(guard.getBuildGuard(root, { device: 'STM32F103C8', bsp: 'STM32F103VE' }), undefined);
+        assert.ok(errors.some((message) => message.includes('配置的 device') && message.includes('不一致')));
+        assert.equal(guard.getBuildGuard(root, { device: 'STM32F103VE', bsp: 'STM32F103VE', openocdTarget: 'target/stm32f4x.cfg' }), undefined);
+        assert.ok(errors.some((message) => message.includes('openocdTarget') && message.includes('stm32f4x.cfg')));
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }

@@ -3,7 +3,7 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const vscode = require('vscode');
-const { LEGACY_TARGETS, findTarget, getMemory } = require('./lib/targets');
+const { LEGACY_TARGETS, findTarget, findBspTarget, deviceMatches, getMemory } = require('./lib/targets');
 const { resolveWorkflowScript } = require('./lib/paths');
 const { resolveToolsRoot, createToolchain, inspectTools } = require('./lib/toolchain');
 const { resolveBuildContext } = require('./lib/buildContext');
@@ -27,7 +27,9 @@ let targetItem;
 let sizeItem;
 let sizeTimer;
 let sizeRefreshInFlight = false;
+let sizeRequestId = 0;
 let selectedProjectRoot;
+const configErrors = new Map();
 let extensionContext;
 let projectRootsCacheKey;
 let projectRootsCache = [];
@@ -110,6 +112,7 @@ function getProjectConfig(root) {
     const fallback = { buildPreset: 'debug', name: inferProjectName(root) };
     const configPath = path.join(root, 'stm32.project.json');
     if (!fs.existsSync(configPath)) {
+        configErrors.delete(path.resolve(root));
         return fallback;
     }
     try {
@@ -121,14 +124,41 @@ function getProjectConfig(root) {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
             throw new Error('stm32.project.json must contain a JSON object');
         }
+        configErrors.delete(path.resolve(root));
         return { ...fallback, ...parsed };
     } catch (error) {
+        configErrors.set(path.resolve(root), error.message);
         if (!warnedConfigRoots.has(root)) {
             warnedConfigRoots.add(root);
-            showError(`stm32.project.json 解析失败: ${error.message}`);
+            showError(`stm32.project.json 解析失败 (${configPath}): ${error.message}`);
         }
         return fallback;
     }
+}
+
+function getProjectConfigError(root) {
+    return configErrors.get(path.resolve(root));
+}
+
+function sameRoot(left, right) {
+    return Boolean(left) && Boolean(right) && path.resolve(left).toLowerCase() === path.resolve(right).toLowerCase();
+}
+
+function captureProjectContext() {
+    const root = getProjectRoot();
+    if (!root) {
+        return undefined;
+    }
+    const config = getProjectConfig(root);
+    return { root, config, targetKey: String(config.bsp || config.device || '').toUpperCase() };
+}
+
+function isContextCurrent(context) {
+    if (!context || !sameRoot(getProjectRoot(), context.root)) {
+        return false;
+    }
+    const current = getProjectConfig(context.root);
+    return String(current.bsp || current.device || '').toUpperCase() === context.targetKey;
 }
 
 function saveProjectConfig(root, config) {
@@ -165,23 +195,56 @@ function getWorkflowScript(root = getProjectRoot()) {
 }
 
 function getBuildGuard(root, config) {
-    const targetKey = config.bsp || config.device;
-    const target = findTarget(targetKey, getAvailableTargets(root));
-    if (!target || !target.openocdTarget) {
-        if (hasBspDirectory(root)) {
-            const invalid = inspectBspTargets(root).invalid
-                .find((item) => String(item.id).toUpperCase() === String(targetKey || '').toUpperCase());
-            if (invalid) {
-                showError(`BSP 校验失败 (${invalid.id}): ${invalid.errors.join('; ')}`);
-                return undefined;
-            }
+    const configError = getProjectConfigError(root);
+    if (configError) {
+        showError(`stm32.project.json 解析失败 (${path.join(root, 'stm32.project.json')}): ${configError}`);
+        return undefined;
+    }
+    const hasBsp = hasBspDirectory(root);
+    if (config.bsp) {
+        const bspId = String(config.bsp);
+        const bspRoot = path.join(root, 'BSP');
+        if (!hasBsp) {
+            showError(`配置了 bsp ${bspId}，但工程没有 BSP 目录: ${bspRoot}；描述文件 ${path.join(bspRoot, bspId, 'bsp.json')} 不存在。请恢复 BSP 目录，或备份 stm32.project.json 后移除误写的 bsp 字段`);
+            return undefined;
         }
+        const info = inspectBspTargets(root);
+        const target = findBspTarget(bspId, info.targets);
+        if (!target) {
+            const descriptor = path.join(bspRoot, bspId, 'bsp.json');
+            if (!fs.existsSync(descriptor)) {
+                showError(`BSP 描述文件缺失: ${descriptor}；请恢复该文件或重新选择有效 BSP（不会自动修改 bsp 字段）`);
+            } else {
+                const invalid = info.invalid.find((item) => String(item.id).toUpperCase() === bspId.toUpperCase());
+                showError(invalid
+                    ? `BSP 校验失败 (${invalid.id}): ${invalid.errors.join('; ')}`
+                    : `BSP ${bspId} 不是当前工程的有效 BSP`);
+            }
+            return undefined;
+        }
+        if (config.device && !deviceMatches(config.device, target.device)) {
+            showError(`配置的 device ${config.device} 与 BSP ${target.bspId} 不一致；请重新选择目标`);
+            return undefined;
+        }
+        if (config.openocdTarget && target.openocdTarget
+            && String(config.openocdTarget).toLowerCase() !== String(target.openocdTarget).toLowerCase()) {
+            showError(`配置的 openocdTarget ${config.openocdTarget} 与 BSP ${target.bspId} 的 ${target.openocdTarget} 不一致；请重新选择目标`);
+            return undefined;
+        }
+        return target;
+    }
+    if (hasBsp) {
+        showError(`工程包含 BSP 目录但 stm32.project.json 缺少 bsp 字段: ${path.join(root, 'BSP')}；请在状态栏选择有效 BSP`);
+        return undefined;
+    }
+    const target = findTarget(config.device, LEGACY_TARGETS);
+    if (!target) {
         showError(`未找到 ${config.device || '当前芯片'} 的可用 BSP；已阻止使用 F103 模板编译/烧录。`);
         return undefined;
     }
-    const configuredDevice = String(config.device || '').toUpperCase();
-    if (configuredDevice && !configuredDevice.startsWith(String(target.device).toUpperCase())) {
-        showError(`配置的 device ${config.device} 与 BSP ${target.bspId || target.device} 不一致；请重新选择目标`);
+    if (config.openocdTarget && target.openocdTarget
+        && String(config.openocdTarget).toLowerCase() !== String(target.openocdTarget).toLowerCase()) {
+        showError(`配置的 openocdTarget ${config.openocdTarget} 与型号 ${target.device} 的 ${target.openocdTarget} 不一致；请重新选择目标`);
         return undefined;
     }
     return target;
@@ -202,12 +265,16 @@ function showError(message) {
 }
 
 function runAction(action) {
-    const root = getProjectRoot();
+    const context = captureProjectContext();
+    const root = context?.root;
     if (!root) {
         showError('请先打开 STM32 项目文件夹');
         return;
     }
-    if ((action === 'build' || action === 'flash') && !getBuildGuard(root, getProjectConfig(root))) {
+    if (getProjectConfigError(root)) {
+        return;
+    }
+    if ((action === 'build' || action === 'flash') && !getBuildGuard(root, context.config)) {
         return;
     }
 
@@ -219,6 +286,12 @@ function runAction(action) {
         cwd: root,
         shellPath: process.platform === 'win32' ? 'powershell.exe' : undefined
     });
+    if (!isContextCurrent(context)) {
+        terminal.dispose();
+        terminal = undefined;
+        showError('工程或目标在命令启动前已改变，已取消本次操作；请重新确认后执行。');
+        return;
+    }
     terminal.show();
     const toolsRoot = getToolsRoot(root).replace(/'/g, "''");
     const workflowScript = getWorkflowScript(root);
@@ -338,6 +411,9 @@ async function selectSerialPort() {
     }
 
     const config = getProjectConfig(root);
+    if (getProjectConfigError(root)) {
+        return;
+    }
     const current = config.serial?.port;
     let ports;
     try {
@@ -397,6 +473,9 @@ async function selectBaudRate() {
         return;
     }
     const config = getProjectConfig(root);
+    if (getProjectConfigError(root)) {
+        return;
+    }
     const current = config.serial?.baudRate || DEFAULT_BAUD;
     const picked = await vscode.window.showQuickPick(
         [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((rate) => ({
@@ -421,6 +500,9 @@ async function selectLineEnding() {
         return;
     }
     const config = getProjectConfig(root);
+    if (getProjectConfigError(root)) {
+        return;
+    }
     const current = config.serial?.lineEnding || '\n';
     const choices = [
         { label: 'None', value: '', description: current === '' ? '当前' : '' },
@@ -444,6 +526,9 @@ function toggleTimestamp() {
         return;
     }
     const config = getProjectConfig(root);
+    if (getProjectConfigError(root)) {
+        return;
+    }
     config.serial = { ...(config.serial || {}), timestamp: !config.serial?.timestamp };
     saveProjectConfig(root, config);
     vscode.window.showInformationMessage(`STM32 串口时间戳: ${config.serial.timestamp ? '开' : '关'}`);
@@ -456,6 +541,9 @@ function openSerialMonitor() {
         return;
     }
     const config = getProjectConfig(root);
+    if (getProjectConfigError(root)) {
+        return;
+    }
     if (!config.serial?.port) {
         showError('请先选择串口');
         return;
@@ -521,8 +609,7 @@ async function serialMenu() {
     }
 }
 
-function getToolChecks() {
-    const root = getProjectRoot();
+function getToolChecks(root = getProjectRoot()) {
     const tools = getToolchain(root);
     return [
         { name: 'CMake', path: tools.cmake, kind: 'file', versionArgs: ['--version'], versionPattern: 'cmake version' },
@@ -554,9 +641,13 @@ async function checkEnvironment() {
     if (!outputChannel) {
         return;
     }
+    const root = getProjectRoot();
     outputChannel.clear();
     outputChannel.appendLine('STM32 Workflow environment');
-    const results = await inspectTools(getToolChecks());
+    const results = await inspectTools(getToolChecks(root));
+    if (!sameRoot(getProjectRoot(), root)) {
+        return;
+    }
     for (const result of results) {
         if (result.status === 'missing') {
             outputChannel.appendLine(`[MISS] ${result.name}: ${result.path}`);
@@ -581,7 +672,8 @@ function updateTargetItem() {
     }
     const config = getProjectConfig(root);
     const probe = config.flash?.probe || 'cmsis-dap';
-    const supported = findTarget(config.bsp || config.device, getAvailableTargets(root));
+    const available = getAvailableTargets(root);
+    const supported = config.bsp ? findBspTarget(config.bsp, available) : findTarget(config.device, available);
     targetItem.text = `${supported ? '$(chip)' : '$(warning)'} ${config.device || 'Unknown'} · ${probe}`;
     targetItem.tooltip = `STM32 目标: ${config.device || 'Unknown'}\n烧录探针: ${probe}\nOpenOCD: ${config.openocdTarget || '未配置'}${supported ? '' : '\n当前没有匹配 BSP，Build/Flash/Debug 已阻止'}`;
     targetItem.show();
@@ -594,6 +686,14 @@ async function selectTarget() {
         return;
     }
     const config = getProjectConfig(root);
+    if (getProjectConfigError(root)) {
+        return;
+    }
+    const bspProject = hasBspDirectory(root);
+    if (!bspProject && config.bsp) {
+        showError(`工程没有 BSP 目录，但配置包含 bsp ${config.bsp}；本轮不会自动删除该字段，请备份 stm32.project.json 后手动移除再重新选择。`);
+        return;
+    }
     const previousTarget = String(config.bsp || config.device || '').toUpperCase();
     const availableTargets = getAvailableTargets(root);
     const choices = availableTargets.map((target) => ({
@@ -618,18 +718,33 @@ async function selectTarget() {
             return;
         }
     }
-    config.device = target.device;
-    config.bsp = target.bspId || target.device;
-    config.openocdTarget = target.openocdTarget;
-    config.memory = { flash: target.flash, ram: target.ram };
-    config.debugConfig = `DAPLink: ${target.device}`;
-    if (target.svdFile) {
-        config.svdFile = target.svdFile;
+    const updated = { ...config };
+    if (bspProject) {
+        if (!target.bspId) {
+            showError(`目标 ${target.device} 不是来自已校验的 BSP，未写入 bsp 字段`);
+            return;
+        }
+        updated.device = target.device;
+        updated.bsp = target.bspId;
+        updated.openocdTarget = target.openocdTarget;
+        updated.memory = { flash: target.flash, ram: target.ram };
+        updated.debugConfig = `DAPLink: ${target.device}`;
+        if (target.svdFile) {
+            updated.svdFile = target.svdFile;
+        }
+        if (JSON.stringify(updated) !== JSON.stringify(config)) {
+            saveProjectConfig(root, updated);
+        }
+    } else {
+        // Legacy projects keep their existing metadata untouched; their only
+        // selectable target comes from the current device field.
+        vscode.window.showInformationMessage(`STM32 目标: ${config.device || target.device}（旧工程无 BSP，配置保持不变）`);
+        return;
     }
-    saveProjectConfig(root, config);
     updateTargetItem();
-    vscode.window.showInformationMessage(`STM32 目标: ${config.device}`);
-    const newTarget = String(target.bspId || target.device).toUpperCase();
+    updateSizeItem();
+    vscode.window.showInformationMessage(`STM32 目标: ${updated.device}`);
+    const newTarget = String(updated.bsp || updated.device || '').toUpperCase();
     if (previousTarget && previousTarget !== newTarget) {
         vscode.window.showWarningMessage(`已切换 BSP: ${previousTarget} -> ${newTarget}。BSP 只切换芯片/编译/链接配置，应用层外设和引脚是否兼容需自行确认。`);
     }
@@ -642,6 +757,9 @@ async function selectProbe() {
         return;
     }
     const config = getProjectConfig(root);
+    if (getProjectConfigError(root)) {
+        return;
+    }
     const picked = await vscode.window.showQuickPick([
         { label: 'CMSIS-DAP', value: 'cmsis-dap', description: 'DAPLink / CMSIS-DAP' },
         { label: 'ST-Link', value: 'stlink', description: 'ST-Link V2/V3' },
@@ -719,14 +837,36 @@ async function selectProject() {
     if (!picked) {
         return;
     }
-    selectedProjectRoot = picked.root;
+    const targetRoot = path.resolve(picked.root);
+    const configPath = path.join(targetRoot, 'stm32.project.json');
+    if (!fs.existsSync(configPath)) {
+        showError(`工程已失效，缺少 stm32.project.json: ${targetRoot}`);
+        return;
+    }
+    const mainFile = path.join(targetRoot, 'User', 'main.c');
+    const openFile = fs.existsSync(mainFile) ? mainFile : configPath;
+    try {
+        await vscode.window.showTextDocument(vscode.Uri.file(openFile), { preview: false });
+    } catch (error) {
+        showError(`无法打开工程文件 ${openFile}: ${error.message}`);
+        return;
+    }
+    const resolvedRoot = getProjectRoot();
+    if (!sameRoot(resolvedRoot, targetRoot)) {
+        showError(`切换工程失败：当前活动文件没有解析到 ${targetRoot}`);
+        return;
+    }
+    selectedProjectRoot = targetRoot;
     if (extensionContext) {
-        extensionContext.workspaceState.update('stm32.selectedProjectRoot', selectedProjectRoot);
+        await extensionContext.workspaceState.update('stm32.selectedProjectRoot', selectedProjectRoot);
+    }
+    sizeRequestId += 1;
+    sizeRefreshInFlight = false;
+    if (sizeItem) {
+        sizeItem.hide();
     }
     updateVisibility();
-    updateProjectItem();
-    updateTargetItem();
-    updateSizeItem();
+    updateEnvironmentItem();
 }
 
 function updateProjectItem() {
@@ -775,6 +915,7 @@ async function updateSizeItem() {
     if (!sizeItem || sizeRefreshInFlight) {
         return;
     }
+    const requestId = ++sizeRequestId;
     sizeRefreshInFlight = true;
     try {
         const root = getProjectRoot();
@@ -782,14 +923,26 @@ async function updateSizeItem() {
             sizeItem.hide();
             return;
         }
-        const data = await readSize(root, getProjectConfig(root));
+        const config = getProjectConfig(root);
+        const data = await readSize(root, config);
+        if (requestId !== sizeRequestId || !sameRoot(getProjectRoot(), root)) {
+            return;
+        }
+        const current = getProjectConfig(root);
+        if (String(current.bsp || current.device || '').toUpperCase() !== String(config.bsp || config.device || '').toUpperCase()) {
+            return;
+        }
         sizeItem.text = `$(dashboard) ${data.flashPct.toFixed(1)}% / ${data.ramPct.toFixed(1)}%`;
         sizeItem.tooltip = `Flash: ${data.flash} / ${data.memory.flash} B (${data.flashPct.toFixed(2)}%)\nRAM: ${data.ram} / ${data.memory.ram} B (${data.ramPct.toFixed(2)}%)`;
         sizeItem.show();
     } catch {
-        sizeItem.hide();
+        if (requestId === sizeRequestId) {
+            sizeItem.hide();
+        }
     } finally {
-        sizeRefreshInFlight = false;
+        if (requestId === sizeRequestId) {
+            sizeRefreshInFlight = false;
+        }
     }
 }
 
@@ -950,7 +1103,7 @@ async function importKeil() {
         source: uvprojx,
         targetName,
         device,
-        matchedBsp: preset?.device || null,
+        matchedBsp: preset?.bspId || null,
         defines,
         includePaths,
         sourceFiles: files,
@@ -965,7 +1118,14 @@ async function importKeil() {
         return;
     }
     const configPath = path.join(root, 'stm32.project.json');
-    const existingConfig = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
+    const existingConfig = fs.existsSync(configPath) ? getProjectConfig(root) : {};
+    if (getProjectConfigError(root)) {
+        return;
+    }
+    if (!hasBspDirectory(root) && existingConfig.bsp) {
+        showError(`工程没有 BSP 目录，但现有 stm32.project.json 包含 bsp ${existingConfig.bsp}；本轮不会自动删除，请备份后手动移除再导入。`);
+        return;
+    }
     const merged = mergeKeilConfig(existingConfig, target, preset);
     fs.writeFileSync(configPath, `${JSON.stringify(merged.config, null, 4)}\n`, 'utf8');
     if (merged.namePreserved && merged.previousName !== targetName) {
@@ -973,13 +1133,13 @@ async function importKeil() {
     }
     if (outputChannel) {
         outputChannel.appendLine(`Keil import: ${targetName} (${device})`);
-        outputChannel.appendLine(`  BSP: ${preset.device}`);
+        outputChannel.appendLine(`  BSP: ${preset.bspId || 'legacy project (no BSP)'}`);
         outputChannel.appendLine(`  Project name: ${merged.config.name}${merged.namePreserved ? ' (preserved)' : ''}`);
         outputChannel.appendLine(`  C/C++/ASM/Header: ${counts.c}/${counts.cpp}/${counts.asm}/${counts.header}`);
         outputChannel.appendLine(`  Include paths: ${includePaths.length}, file overrides: ${fileOptions.length}`);
         outputChannel.appendLine(`  Groups: ${target.groups.map((group) => `${group.name}(${group.files.length})`).join(', ')}`);
     }
-    vscode.window.showInformationMessage(`Keil 工程信息已导入: ${targetName} (${files.length} 个文件, BSP ${preset.device})`);
+    vscode.window.showInformationMessage(`Keil 工程信息已导入: ${targetName} (${files.length} 个文件, ${preset.bspId ? `BSP ${preset.bspId}` : '旧工程无 BSP，仅保留 device'})`);
 }
 
 function latestSourceMtime(root) {
@@ -1012,12 +1172,16 @@ function latestSourceMtime(root) {
 }
 
 async function debugProject() {
-    const root = getProjectRoot();
+    const context = captureProjectContext();
+    const root = context?.root;
     if (!root) {
         showError('请先打开 STM32 项目文件夹');
         return;
     }
-    const config = getProjectConfig(root);
+    const config = context.config;
+    if (getProjectConfigError(root)) {
+        return;
+    }
     if (!getBuildGuard(root, config)) {
         return;
     }
@@ -1032,6 +1196,10 @@ async function debugProject() {
             '取消'
         );
         if (choice !== 'Build and Debug') {
+            return;
+        }
+        if (!isContextCurrent(context)) {
+            showError('工程或目标已改变，已取消本次调试；请重新确认后执行。');
             return;
         }
         const built = await vscode.window.withProgress(
@@ -1049,10 +1217,18 @@ async function debugProject() {
         if (!built) {
             return;
         }
+        if (!isContextCurrent(context)) {
+            showError('编译期间工程或目标已改变，已取消本次调试；请重新确认后执行。');
+            return;
+        }
         if (!fs.existsSync(elf)) {
             showError(`编译后未找到 ELF: ${elf}`);
             return;
         }
+    }
+    if (!isContextCurrent(context)) {
+        showError('工程或目标已改变，已取消本次调试；请重新确认后执行。');
+        return;
     }
     try {
         const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
@@ -1173,5 +1349,24 @@ function deactivate() {
 module.exports = {
     activate,
     deactivate,
-    __test: { getAvailableTargets, getBuildGuard, getProjectConfig, getProjectRoot }
+    __test: {
+        getAvailableTargets,
+        getBuildGuard,
+        getProjectConfig,
+        getProjectConfigError,
+        getProjectRoot,
+        selectProject,
+        selectTarget,
+        runAction,
+        debugProject,
+        openSerialMonitor,
+        importKeil,
+        updateSizeItem,
+        updateVisibility,
+        getStatusSnapshot: () => ({
+            project: projectItem ? projectItem.text : undefined,
+            target: targetItem ? targetItem.text : undefined,
+            size: sizeItem ? sizeItem.text : undefined
+        })
+    }
 };

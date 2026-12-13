@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Language="en-US" Id="stm32-workflow" Version="0.8.5" Publisher="local" />
+    <Identity Language="en-US" Id="stm32-workflow" Version="0.8.6" Publisher="local" />
     <DisplayName>STM32 Workflow</DisplayName>
     <Description xml:space="preserve">STM32 CMake workflow with build, flash, debug, serial, target/probe, size report and project tools.</Description>
     <Tags>stm32,cmake,openocd,cortex-m</Tags>

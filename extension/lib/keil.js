@@ -86,11 +86,18 @@ function mergeKeilConfig(existing, target, preset) {
     if (!existingName) {
         config.name = target.targetName;
     }
-    config.device = preset.device;
-    config.bsp = preset.bspId || preset.device;
+    if (preset.bspId) {
+        config.device = preset.device;
+        config.bsp = preset.bspId;
+    } else {
+        // Legacy projects have no BSP directory: never invent a bsp field from device metadata.
+        if (!config.device) {
+            config.device = preset.device;
+        }
+    }
     config.buildPreset = config.buildPreset || 'debug';
     config.openocdTarget = preset.openocdTarget;
-    config.debugConfig = `DAPLink: ${preset.device}`;
+    config.debugConfig = `DAPLink: ${config.device || preset.device}`;
     config.memory = { flash: preset.flash, ram: preset.ram };
     if (preset.svdFile) {
         config.svdFile = preset.svdFile;

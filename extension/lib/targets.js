@@ -13,6 +13,23 @@ function normalizeDevice(device) {
     return String(device || '').trim().toUpperCase();
 }
 
+// STM32 order codes append a package letter and temperature digit to the
+// device name (for example STM32F103VET6). Anything else is not a part number.
+function deviceMatches(value, targetDevice) {
+    const normalized = normalizeDevice(value);
+    const target = normalizeDevice(targetDevice);
+    if (!normalized || !target) {
+        return false;
+    }
+    if (normalized === target) {
+        return true;
+    }
+    if (!normalized.startsWith(target)) {
+        return false;
+    }
+    return /^[A-Z]\d(?:TR)?$/.test(normalized.slice(target.length));
+}
+
 function findTarget(device, targets = LEGACY_TARGETS) {
     const value = normalizeDevice(device);
     if (!value) {
@@ -21,7 +38,15 @@ function findTarget(device, targets = LEGACY_TARGETS) {
     return targets
         .slice()
         .sort((left, right) => right.device.length - left.device.length)
-        .find((target) => value === String(target.device).toUpperCase() || value.startsWith(String(target.device).toUpperCase()));
+        .find((target) => deviceMatches(value, target.device));
+}
+
+function findBspTarget(bspId, targets = []) {
+    const value = normalizeDevice(bspId);
+    if (!value) {
+        return undefined;
+    }
+    return targets.find((target) => target.bspId && normalizeDevice(target.bspId) === value);
 }
 
 function getMemory(config, targets = LEGACY_TARGETS) {
@@ -36,4 +61,4 @@ function getMemory(config, targets = LEGACY_TARGETS) {
     return { flash, ram };
 }
 
-module.exports = { LEGACY_TARGETS, normalizeDevice, findTarget, getMemory };
+module.exports = { LEGACY_TARGETS, normalizeDevice, deviceMatches, findTarget, findBspTarget, getMemory };

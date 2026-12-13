@@ -117,8 +117,21 @@ function Assert-BuildPath([object]$Build) {
     }
 }
 
+function Test-DeviceMatch([string]$Device, [string]$Target) {
+    $deviceValue = ([string]$Device).Trim().ToUpperInvariant()
+    $targetValue = ([string]$Target).Trim().ToUpperInvariant()
+    if (-not $deviceValue -or -not $targetValue) { return $false }
+    if ($deviceValue -eq $targetValue) { return $true }
+    if (-not $deviceValue.StartsWith($targetValue)) { return $false }
+    return $deviceValue.Substring($targetValue.Length) -match '^[A-Z]\d(TR)?$'
+}
+
 function Assert-Bsp {
+    $hasBspDir = Test-Path -LiteralPath (Join-Path $ProjectRoot 'BSP') -PathType Container
     if (-not $config.bsp) {
+        if ($hasBspDir) {
+            throw "BSP directory exists but stm32.project.json has no bsp field: $(Join-Path $ProjectRoot 'BSP')"
+        }
         return
     }
     $bspId = [string]$config.bsp
@@ -133,6 +146,13 @@ function Assert-Bsp {
     $bsp = Get-Content -LiteralPath $descriptor -Raw -Encoding UTF8 | ConvertFrom-Json
     if ([string]$bsp.id -ne $bspId) {
         throw "BSP id ($($bsp.id)) does not match directory ($bspId)"
+    }
+    if ($config.device -and -not (Test-DeviceMatch $config.device $bsp.id)) {
+        throw "Configured device $($config.device) does not match BSP $($bsp.id)"
+    }
+    if ($config.openocdTarget -and $bsp.openocd -and $bsp.openocd.target -and
+        ([string]$config.openocdTarget).ToLowerInvariant() -ne ([string]$bsp.openocd.target).ToLowerInvariant()) {
+        throw "Configured openocdTarget $($config.openocdTarget) does not match BSP $($bsp.id) openocd.target $($bsp.openocd.target)"
     }
     if (-not $bsp.memory -or [int64]$bsp.memory.flash -le 0 -or [int64]$bsp.memory.ram -le 0) {
         throw "BSP memory.flash/memory.ram must be positive: $bspId"
@@ -175,10 +195,10 @@ function Get-OpenOcdTarget {
 }
 
 function Invoke-Build {
+    Assert-Bsp
     $build = Get-BuildContext
     $buildDir = $build.directory
     Assert-BuildPath $build
-    Assert-Bsp
     if ($config.device -and $config.device -notmatch '^STM32F[14]') {
         throw "Unsupported target '$($config.device)'; only STM32F1/STM32F4 BSPs are available in this version"
     }
@@ -385,6 +405,7 @@ try {
             Invoke-Build
         }
         'clean' {
+            Assert-Bsp
             $build = Get-BuildContext
             $buildDir = $build.directory
             if (-not (Test-Path -LiteralPath (Join-Path $buildDir 'CMakeCache.txt'))) {
