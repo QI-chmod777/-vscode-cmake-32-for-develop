@@ -144,7 +144,7 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 
 1. 确认工具链可被找到：仓库根目录执行 `powershell -ExecutionPolicy Bypass -File .\scripts\check-environment.ps1`，全部 `[OK]` 且退出码为 0。
 2. 复制 `templates/stm32f103_can` 到工作目录，用 `develop32` Profile 打开。
-3. `Ctrl+Alt+B` 编译。成功判据：终端出现 `-- BSP ID: STM32F103VE` 与 `FLASH: ... / RAM: ...`，状态栏出现 `[dashboard] x% / y%`。
+3. `Ctrl+Alt+B` 编译。成功判据：终端出现 `-- BSP ID: STM32F103VE` 与 `FLASH: ... / RAM: ...`，最后一行是 Keil 风格的 `"<elf 路径>" - 0 Error(s), N Warning(s).`，状态栏出现 `[dashboard] x% / y%`。
 4. 状态栏 `Select Port`：列表形如 `COM3 - USB-SERIAL CH340`，右侧显示厂商与 `VID/PID`；枚举约需数秒，列表底部可“重新扫描”。
 5. `Ctrl+Alt+F` 烧录（先编译再烧录）；`Ctrl+Alt+D` 调试（先增量编译，再启动 Cortex-Debug）。
 

@@ -140,6 +140,85 @@ test('Node and PowerShell agree on the external build directory and ELF', (t) =>
     }
 });
 
+test('build log highlights diagnostics and ends with a Keil-style summary line', (t) => {
+    if (process.platform !== 'win32') {
+        t.skip('Windows only');
+        return;
+    }
+    const toolsRoot = resolveToolsRoot();
+    if (!toolsRoot) {
+        t.skip('toolchain not available');
+        return;
+    }
+    const root = copyProject('templates/stm32f103_can');
+    try {
+        fs.appendFileSync(path.join(root, 'User', 'main.c'), '\nvoid build_log_warning_fixture(void) { int unused = 0; }\n', 'utf8');
+        const result = runPowerShell(workflow, ['-Action', 'build', '-ProjectRoot', root], {
+            cwd: root,
+            env: { ...process.env, STM32_TOOLS_ROOT: toolsRoot }
+        });
+        assert.equal(result.status, 0, output(result));
+        const text = output(result);
+        assert.doesNotMatch(text, /BUILD SUMMARY/);
+        assert.match(text.trimEnd().split(/\r?\n/).pop(), /^"[^"]+\.elf" - 0 Error\(s\), [1-9]\d* Warning\(s\)\.$/);
+        assert.match(text, /unused variable 'unused'|unused variable .unused./);
+        assert.match(text, /warning:.*\(\d+\)\s*$/m);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('build log reports errors and a failed summary with a non-zero exit code', (t) => {
+    if (process.platform !== 'win32') {
+        t.skip('Windows only');
+        return;
+    }
+    const toolsRoot = resolveToolsRoot();
+    if (!toolsRoot) {
+        t.skip('toolchain not available');
+        return;
+    }
+    const root = copyProject('templates/stm32f103_can');
+    try {
+        fs.appendFileSync(path.join(root, 'User', 'main.c'), '\nvoid build_log_error_fixture(void) { int x = ; }\n', 'utf8');
+        const result = runPowerShell(workflow, ['-Action', 'build', '-ProjectRoot', root], {
+            cwd: root,
+            env: { ...process.env, STM32_TOOLS_ROOT: toolsRoot }
+        });
+        assert.equal(result.status, 1);
+        const text = output(result);
+        assert.doesNotMatch(text, /BUILD SUMMARY|FullyQualifiedErrorId/);
+        assert.match(text.trimEnd().split(/\r?\n/).pop(), /^"[^"]+\.elf" - [1-9]\d* Error\(s\), \d+ Warning\(s\)\.$/);
+        assert.match(text, /error:.*\(1\)\s*$/m);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('template build has no newlib-nano syscall warnings', (t) => {
+    if (process.platform !== 'win32') {
+        t.skip('Windows only');
+        return;
+    }
+    const toolsRoot = resolveToolsRoot();
+    if (!toolsRoot) {
+        t.skip('toolchain not available');
+        return;
+    }
+    const root = copyProject('templates/stm32f103_can');
+    try {
+        const result = runPowerShell(workflow, ['-Action', 'build', '-ProjectRoot', root], {
+            cwd: root,
+            env: { ...process.env, STM32_TOOLS_ROOT: toolsRoot }
+        });
+        assert.equal(result.status, 0, output(result));
+        assert.doesNotMatch(output(result), /is not implemented and will always fail/);
+        assert.match(output(result).trimEnd().split(/\r?\n/).pop(), /^"[^"]+\.elf" - 0 Error\(s\), 0 Warning\(s\)\.$/);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test('keilkill only removes known Keil outputs and leaves CMake and unrelated files', (t) => {
     if (process.platform !== 'win32') {
         t.skip('Windows only');

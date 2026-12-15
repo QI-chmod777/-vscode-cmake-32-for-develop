@@ -90,18 +90,27 @@ message(STATUS "MCU Flags: ${BSP_MCU_FLAGS_STRING}")
 message(STATUS "Link Script: ${BSP_LINKER_SCRIPT}")
 message(STATUS "Build Dir: ${CMAKE_CURRENT_BINARY_DIR}")
 
-set(APP_SOURCES
+set(USER_SOURCES
     User/main.c
     User/stm32f10x_it.c
     User/Hardware/Vofa/vofa.c
     User/Hardware/UART/uart.c
     User/Hardware/CAN/can.c
+    User/syscalls.c
+)
+
+set(APP_SOURCES
+    ${USER_SOURCES}
     ${BSP_SOURCES}
 )
 
 add_executable(${PROJECT_NAME} ${APP_SOURCES})
 set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX ".elf")
 set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${BSP_LINKER_SCRIPT}")
+
+set_source_files_properties(${USER_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "-Wpedantic;-Wshadow;-Wformat=2;-Werror=return-type"
+)
 
 target_include_directories(${PROJECT_NAME} PRIVATE
     User
@@ -154,4 +163,3 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMENT "Generating HEX/BIN and size report"
     VERBATIM
 )
-

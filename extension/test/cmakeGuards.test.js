@@ -76,6 +76,13 @@ test('every project keeps the v0.8.7 CMake guarantees', () => {
         assert.ok(cmakeLists.includes('User/Hardware/CAN/can.c'), `${label}: CAN path must match the real directory`);
         assert.equal(cmakeLists.includes('User/Hardware/can/can.c'), false, `${label}: stale lowercase CAN path`);
         assert.ok(cmakeLists.includes('VERBATIM'), `${label}: POST_BUILD needs VERBATIM`);
+        assert.ok(cmakeLists.includes('set(USER_SOURCES'), `${label}: missing user source list for warning tiers`);
+        assert.ok(cmakeLists.includes('User/syscalls.c'), `${label}: missing newlib syscall hooks`);
+        assert.ok(fs.existsSync(path.join(root, 'User', 'syscalls.c')), `${label}: missing User/syscalls.c`);
+        assert.ok(
+            cmakeLists.includes('COMPILE_OPTIONS "-Wpedantic;-Wshadow;-Wformat=2;-Werror=return-type"'),
+            `${label}: missing strict warnings for own code`
+        );
 
         assert.equal(presets.version, 3, `${label}: preset schema must stay 3`);
         const debug = presets.configurePresets.find((preset) => preset.name === 'debug');

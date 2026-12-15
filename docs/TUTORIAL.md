@@ -198,6 +198,12 @@ cmake --build --preset debug --parallel
 
 VS Code 里也可以直接点击状态栏 `Build`。
 
+构建日志会把 `error:` 行标红、`warning:` 行标黄，并在行尾标出同类序号（如 `(1)`），最后一行为 Keil 风格的 `"<elf 路径>" - 0 Error(s), 0 Warning(s).`；日志里的 `文件:行:列` 可在终端 Ctrl+Click 跳转。
+
+编译警告分级：自编代码启用 `-Wall -Wextra -Wpedantic -Wshadow -Wformat=2` 和 `-Werror=return-type`，厂商库只用 `-Wall -Wextra`；`STM32_PRINTF_FLOAT` 按需开启（`-DSTM32_PRINTF_FLOAT=ON`）；默认构建为 `debug`。
+
+`User/syscalls.c` 提供 newlib-nano 的 8 个系统调用桩（`_close`、`_fstat`、`_getpid`、`_isatty`、`_kill`、`_lseek`、`_read`、`_write`），用来消除 `--specs=nosys.specs` 的 `is not implemented and will always fail` 链接警告；以后做 UART printf 重定向时改 `_write`。
+
 产物：
 
 ```text

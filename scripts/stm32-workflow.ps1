@@ -213,6 +213,40 @@ function Get-OpenOcdTarget {
     return $target
 }
 
+$script:buildErrorCount = 0
+$script:buildWarningCount = 0
+
+function Write-BuildLogLine {
+    param([object]$Line)
+
+    $text = [string]$Line
+    if ($text -match '(?i)^\s*CMake Error\b' -or $text -match '(?i)\b(?:fatal )?error:') {
+        $script:buildErrorCount++
+        Write-Host ('{0} ({1})' -f $text, $script:buildErrorCount) -ForegroundColor Red
+    }
+    elseif ($text -match '(?i)^\s*CMake Warning\b' -or $text -match '(?i)\bwarning:') {
+        $script:buildWarningCount++
+        Write-Host ('{0} ({1})' -f $text, $script:buildWarningCount) -ForegroundColor Yellow
+    }
+    elseif ($text -match '(?i)^\s*(FAILED:|ninja: build stopped)') {
+        Write-Host $text -ForegroundColor Red
+    }
+    else {
+        Write-Host $text
+    }
+}
+
+function Write-BuildSummary([bool]$Succeeded, [string]$ElfPath) {
+    $resultColor = if ($Succeeded) { 'Green' } else { 'Red' }
+    Write-Host ''
+    $displayPath = $ElfPath.Replace('/', '\')
+    $rootPrefix = $ProjectRoot.TrimEnd([char[]]@('\', '/')) + '\'
+    if ($displayPath.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $displayPath = $displayPath.Substring($rootPrefix.Length)
+    }
+    Write-Host ('"{0}" - {1} Error(s), {2} Warning(s).' -f $displayPath, $script:buildErrorCount, $script:buildWarningCount) -ForegroundColor $resultColor
+}
+
 function Invoke-Build {
     Assert-Bsp
     $build = Get-BuildContext
@@ -225,20 +259,33 @@ function Invoke-Build {
     Assert-Tool (Join-Path $toolsRoot 'ninja\ninja.exe') 'Ninja'
     Assert-Tool (Join-Path $toolsRoot 'gcc-arm-none-eabi\bin\arm-none-eabi-gcc.exe') 'ARM GCC'
     Assert-Tool (Join-Path $toolsRoot 'gcc-arm-none-eabi\bin\arm-none-eabi-size.exe') 'ARM size'
+    $script:buildErrorCount = 0
+    $script:buildWarningCount = 0
+    $buildSucceeded = $false
+    $previousErrorAction = $ErrorActionPreference
     Push-Location $ProjectRoot
     try {
         $configureArgs = @('--preset', $config.buildPreset, '-B', $buildDir)
         if ($config.bsp) { $configureArgs += "-DBSP_ID=$($config.bsp)" }
         Write-Host "==> cmake $($configureArgs -join ' ')"
-        & $cmake @configureArgs
-        if ($LASTEXITCODE -ne 0) { throw "CMake configure failed ($LASTEXITCODE)" }
+        $ErrorActionPreference = 'Continue'
+        & $cmake @configureArgs 2>&1 | ForEach-Object { Write-BuildLogLine $_ }
+        $exitCode = $LASTEXITCODE
+        $ErrorActionPreference = $previousErrorAction
+        if ($exitCode -ne 0) { throw "CMake configure failed ($exitCode)" }
 
         Write-Host "==> cmake --build $buildDir"
-        & $cmake --build $buildDir --parallel
-        if ($LASTEXITCODE -ne 0) { throw "CMake build failed ($LASTEXITCODE)" }
+        $ErrorActionPreference = 'Continue'
+        & $cmake --build $buildDir --parallel 2>&1 | ForEach-Object { Write-BuildLogLine $_ }
+        $exitCode = $LASTEXITCODE
+        $ErrorActionPreference = $previousErrorAction
+        if ($exitCode -ne 0) { throw "CMake build failed ($exitCode)" }
+        $buildSucceeded = $true
     }
     finally {
+        $ErrorActionPreference = $previousErrorAction
         Pop-Location
+        Write-BuildSummary $buildSucceeded $build.elf
     }
 }
 
@@ -464,6 +511,8 @@ try {
     exit 0
 }
 catch {
-    Write-Error $_
+    if ($_.Exception.Message -notmatch '^CMake (configure|build) failed') {
+        Write-Error $_
+    }
     exit 1
 }
