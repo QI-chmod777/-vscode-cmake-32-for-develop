@@ -116,7 +116,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 或者手动安装：
 
 ```powershell
-code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.9.vsix --force
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.10.vsix --force
 ```
 
 还需要在 `develop32` Profile 中安装：
@@ -413,7 +413,7 @@ serial  打开串口监视器
 
 ## 5. 本地扩展
 
-源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.9.vsix`。
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.10.vsix`。
 
 状态栏提供：
 
