@@ -12,6 +12,7 @@ const { discoverProjectRoots } = require('./lib/projects');
 const { hasBspDirectory, inspectBspTargets } = require('./lib/bsp');
 const { parseKeilProject, mergeKeilConfig } = require('./lib/keil');
 const { parseSizeSections, computeSize } = require('./lib/size');
+const { writeIntellisenseFallback, verifyIntellisenseFallback } = require('./lib/intellisense');
 
 const DEFAULT_BAUD = 115200;
 const SERIAL_ENUMERATION_TIMEOUT = 30000;
@@ -811,6 +812,15 @@ async function selectTarget() {
         if (JSON.stringify(updated) !== JSON.stringify(config)) {
             saveProjectConfig(root, updated);
         }
+        try {
+            writeIntellisenseFallback(root, updated);
+        } catch (error) {
+            showError(`更新 IntelliSense 备用配置失败: ${error.message}`);
+        }
+        const intellisenseCheck = verifyIntellisenseFallback(root, updated);
+        if (!intellisenseCheck.ok && intellisenseCheck.reason !== 'compile_commands.json not found') {
+            vscode.window.showWarningMessage(`IntelliSense 备用宏与编译参数不一致: ${intellisenseCheck.reason || intellisenseCheck.missing.join(', ')}`);
+        }
     } else {
         // Legacy projects keep their existing metadata untouched; their only
         // selectable target comes from the current device field.
@@ -1204,6 +1214,13 @@ async function importKeil() {
     }
     const merged = mergeKeilConfig(existingConfig, target, preset);
     fs.writeFileSync(configPath, `${JSON.stringify(merged.config, null, 4)}\n`, 'utf8');
+    if (hasBspDirectory(root)) {
+        try {
+            writeIntellisenseFallback(root, merged.config);
+        } catch (error) {
+            showError(`更新 IntelliSense 备用配置失败: ${error.message}`);
+        }
+    }
     if (merged.namePreserved && merged.previousName !== targetName) {
         vscode.window.showWarningMessage(`项目名称保留为 ${merged.previousName}，未用 Keil TargetName ${targetName} 覆盖。`);
     }

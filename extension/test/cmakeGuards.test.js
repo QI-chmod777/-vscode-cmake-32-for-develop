@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { detectToolsRootFromPath } = require('../lib/toolchain');
+const { parseBspDefinitions } = require('../lib/intellisense');
 
 const repo = path.join(__dirname, '..', '..');
 const projects = [
@@ -103,6 +104,21 @@ test('every project keeps the v0.8.7 CMake guarantees', () => {
         assert.equal(fs.existsSync(path.join(root, '.vscode', 'launch.json')), false, `${label}: static launch.json must not be active`);
         assert.equal(fs.existsSync(path.join(root, '.vscode', 'tasks.json')), false, `${label}: static tasks.json must not be active`);
         assert.equal(fs.existsSync(path.join(root, '.vscode', 'launch.example.json')), true, `${label}: optional example must stay`);
+
+        const settings = JSON.parse(fs.readFileSync(path.join(root, '.vscode', 'settings.json'), 'utf8'));
+        assert.equal(settings['C_Cpp.default.cStandard'], 'c11', `${label}: C_Cpp.default.cStandard must be c11`);
+        assert.equal(settings['files.associations']['*.h'], 'c', `${label}: header files must be associated with C`);
+        const projectConfig = JSON.parse(fs.readFileSync(path.join(root, 'stm32.project.json'), 'utf8'));
+        const properties = JSON.parse(fs.readFileSync(path.join(root, '.vscode', 'c_cpp_properties.json'), 'utf8'));
+        const fallback = properties.configurations.find((item) => String(item.name).startsWith('STM32 Workflow fallback'));
+        assert.ok(fallback, `${label}: missing IntelliSense fallback configuration`);
+        assert.deepEqual(
+            fallback.defines.slice().sort(),
+            parseBspDefinitions(fs.readFileSync(path.join(root, 'BSP', projectConfig.bsp, 'bsp.cmake'), 'utf8')).sort(),
+            `${label}: fallback defines must match the current BSP, not a hardcoded macro`
+        );
+        assert.equal(fallback.compilerPath, undefined, `${label}: fallback must not set compilerPath`);
+        assert.equal(fallback.configurationProvider, 'ms-vscode.cmake-tools', `${label}: CMake Tools stays the main provider`);
     }
 });
 

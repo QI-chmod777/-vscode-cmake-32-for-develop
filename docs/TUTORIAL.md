@@ -101,7 +101,7 @@ Profile 的存储位置类似：
 }
 ```
 
-IntelliSense 由 CMake Tools 依据实际构建生成的 `compile_commands.json` 提供，不要再单独维护 `C_Cpp.default.compilerPath` 或芯片宏，否则切换 BSP 后容易与实际编译不一致。
+IntelliSense 以 CMake Tools 为主配置提供程序，依据实际构建生成的 `compile_commands.json` 提供，不要再单独维护 `C_Cpp.default.compilerPath`，否则切换 BSP 后容易与实际编译不一致。每个工程的 `.vscode/c_cpp_properties.json` 里的 `STM32 Workflow fallback` 备用配置由 `selectTarget()` 在切换 BSP 后自动改写：`defines` 从当前 BSP 的 `bsp.cmake` / `compile_commands.json` 提取（F103VE 为 `STM32F10X_HD`，F103C8 为 `STM32F10X_MD`，均含 `USE_STDPERIPH_DRIVER`），`compileCommands` 用 `resolveBuildContext()` 的构建目录（兼容 Debug/Release/外部构建目录）。模板统一 `C_Cpp.default.cStandard: c11` 和 `files.associations: {"*.h": "c"}`。
 
 ### 2.3 安装扩展
 
@@ -116,7 +116,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 或者手动安装：
 
 ```powershell
-code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.10.vsix --force
+code --profile develop32 --install-extension .\packages\stm32-workflow-0.8.11.vsix --force
 ```
 
 还需要在 `develop32` Profile 中安装：
@@ -413,7 +413,7 @@ serial  打开串口监视器
 
 ## 5. 本地扩展
 
-源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.10.vsix`。
+源码在 `extension/`，安装包在 `packages/stm32-workflow-0.8.11.vsix`。
 
 状态栏提供：
 

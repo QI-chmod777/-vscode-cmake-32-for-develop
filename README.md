@@ -5,7 +5,7 @@
 包含：
 
 - `develop32` VS Code Profile 的设置和扩展清单
-- 本地扩展 `local.stm32-workflow` v0.8.10（Build / Flash / Clean / Debug / Serial / Target / Size）
+- 本地扩展 `local.stm32-workflow` v0.8.11（Build / Flash / Clean / Debug / Serial / Target / Size）
 - 统一 PowerShell 工作流脚本（编译、烧录、清理、串口监视）
 - STM32F103VE / F103C8 标准外设库 CMake 工程模板（BSP 目录管理芯片参数）
 - BSP 文件与配置校验、未知目标阻止、BSP 独立构建目录
@@ -91,7 +91,7 @@ $env:STM32_TOOLS_ROOT = 'D:\your-tools'
 powershell -ExecutionPolicy Bypass -File .\scripts\install-extension.ps1
 ```
 
-脚本会把 `packages\stm32-workflow-0.8.10.vsix` 安装到 `develop32` Profile。
+脚本会把 `packages\stm32-workflow-0.8.11.vsix` 安装到 `develop32` Profile。
 
 还需要在 `develop32` Profile 中安装：
 
@@ -116,7 +116,7 @@ Profile 的关键设置：
 }
 ```
 
-`stm32Workflow.toolsRoot` 留空时按上文“工具链如何被找到”的顺序自动探测；显式填写后不会被静默替换，工具缺失时直接报出具体路径。IntelliSense 由 CMake Tools 依据实际构建生成的 `compile_commands.json` 提供，仓库不再写死 `C_Cpp.default.compilerPath`，避免芯片宏与实际编译不一致。
+`stm32Workflow.toolsRoot` 留空时按上文“工具链如何被找到”的顺序自动探测；显式填写后不会被静默替换，工具缺失时直接报出具体路径。IntelliSense 以 CMake Tools 为主配置提供程序（`C_Cpp.default.configurationProvider: ms-vscode.cmake-tools`），仓库不再写死 `C_Cpp.default.compilerPath`，避免芯片宏与实际编译不一致。每个工程的 `.vscode/c_cpp_properties.json` 另有一个 `STM32 Workflow fallback` 备用配置：`defines` 从当前 BSP 的 `bsp.cmake`（或已生成的 `compile_commands.json`）提取，`selectTarget()` 切换 BSP 后自动改写为对应芯片的宏；模板统一 `C_Cpp.default.cStandard: c11` 并设置 `files.associations: {"*.h": "c"}`。
 
 ### 4. 打开模板工程
 
@@ -216,7 +216,7 @@ Build  Flash  Clean  Debug  🔌 COM3  [chip] STM32F103VE  [dashboard] 3.4% / 3.
 │  └─ extensions.txt           # 扩展列表
 ├─ extension/                  # 本地扩展源码
 ├─ packages/
-│  └─ stm32-workflow-0.8.10.vsix
+│  └─ stm32-workflow-0.8.11.vsix
 ├─ scripts/
 │  ├─ stm32-workflow.ps1       # Build/Flash/Clean/Serial 脚本
 │  ├─ test-workflow-system.ps1 # 示例工程/回归测试入口

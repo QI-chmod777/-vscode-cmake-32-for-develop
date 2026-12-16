@@ -1,7 +1,7 @@
 # STM32 VS Code 工作流概览
 
 适用仓库：`vscode-cmake-32-for-develop`  
-扩展版本：`local.stm32-workflow@0.8.10`
+扩展版本：`local.stm32-workflow@0.8.11`
 参考工程：`templates/stm32f103_can`（STM32F103VE / STM32F103C8）  
 最后验证：2026-12-12
 
@@ -30,7 +30,7 @@ VS Code + CMake + Ninja + arm-none-eabi-gcc + OpenOCD
 
 ### 状态栏与命令
 
-扩展 v0.8.10 注册 19 个命令，状态栏提供：
+扩展 v0.8.11 注册 19 个命令，状态栏提供：
 
 ```text
 Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 Env]
@@ -86,7 +86,9 @@ Build  Flash  Clean  Debug  Select Port  [Project]  Target·Probe  Size  [STM32 
 ### 工具链与构建目录
 
 - 工具链解析优先级：项目 `toolsRoot` → `STM32_TOOLS_ROOT` → VS Code `stm32Workflow.toolsRoot` → 自动探测（PATH、`D:\vs code\tools`、`%USERPROFILE%\.stm32-tools`、`%LOCALAPPDATA%\STM32Tools`）；只有包含 CMake/Ninja/ARM GCC 的目录才会被自动采用，显式配置不会被静默替换
-- IntelliSense 由 CMake Tools 依据实际构建的 `compile_commands.json` 提供，不单独维护 `C_Cpp.default.compilerPath` 或芯片宏
+- IntelliSense 以 CMake Tools（`C_Cpp.default.configurationProvider`）为主配置提供程序；不维护 `C_Cpp.default.compilerPath`
+- 每个工程的 `.vscode/c_cpp_properties.json` 含 `STM32 Workflow fallback`；`defines` 取自当前 BSP 的实际定义，`selectTarget()` 切换 BSP 后同步改写（F103VE=STM32F10X_HD，F103C8=STM32F10X_MD）；`compileCommands` 由 `resolveBuildContext()` 生成，兼容 Debug/Release/外部目录
+- 模板统一 `C_Cpp.default.cStandard: c11`、`files.associations: {"*.h": "c"}`
 - 所有 Build/Flash/Serial/Size/Debug 共用同一个工具链对象
 - 构建目录 `local` / `external` / `auto`；`auto` 在工程路径超过 120 字符时使用 `externalBuildRoot/<hash>/<preset>`，留空时默认 `%LOCALAPPDATA%\STM32Build`
 - 构建目录包含 BSP id，F103VE/F103C8 或同一工程切换 BSP 时不会复用旧 CMake 缓存和 ELF
